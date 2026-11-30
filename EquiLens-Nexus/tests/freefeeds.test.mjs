@@ -43,6 +43,13 @@ test('nasdaq: historical, quotes and chart', () => {
   // 同一時間還沒有盤後成交的個股（成交價－netChange＝昨收）照用成交價（LITE 544.38、+18.2%）
   const flat = parseWatchlist([{ symbol: 'LITE', lastSalePrice: '$544.38', netChange: '+83.84', percentageChange: '+18.20%', lastTradeTimestampDateTime: '2026-11-23T16:00:00', volume: '100', previousClosePrice: 460.54, marketStatus: 'Market Open' }], new Date('2026-11-23T21:04:25Z'));
   assert.equal(flat[0].close, 544.38); assert.equal(flat[0].change_rate, 18.2);
+  // 收盤後 previousClosePrice 已換成今日收盤（2026-11-30 16:04 GLW）：昨收改用盤中看到的值，收盤用報價的「昨收」
+  const memo = { day: '', by: new Map() };
+  parseWatchlist([{ symbol: 'GLW', lastSalePrice: '$108.5', netChange: '+3.42', percentageChange: '+3.25%', lastTradeTimestampDateTime: '2026-11-30T15:58:00', volume: '100', previousClosePrice: 105.08, marketStatus: 'Market Open' }], new Date('2026-11-30T20:58:00Z'), memo);
+  const rolled = parseWatchlist([{ symbol: 'GLW', lastSalePrice: '$108.91', netChange: '+0.29', percentageChange: '+0.27%', lastTradeTimestampDateTime: '2026-11-30T16:00:00', volume: '100', previousClosePrice: 108.62, marketStatus: 'Market Open' }], new Date('2026-11-30T21:04:00Z'), memo);
+  assert.equal(rolled[0].close, 108.62); assert.equal(rolled[0].change_rate, 3.37); assert.equal(rolled[0].date, '2026-11-30 16:00:00');
+  // 沒有盤中紀錄（例如收盤後才啟動）時照舊
+  assert.equal(parseWatchlist([{ symbol: 'GLW', lastSalePrice: '$108.91', netChange: '+0.29', lastTradeTimestampDateTime: '2026-11-30T16:00:00', previousClosePrice: 108.62, marketStatus: 'Market Open' }], new Date('2026-11-30T21:04:00Z'), { day: '', by: new Map() })[0].close, 108.91);
   const c = parseChart({ chart: [{ x: Date.parse('2026-10-22T04:00:00Z'), y: 224.45 }, { x: Date.parse('2026-10-22T09:30:00Z'), y: 223.1 }, { x: Date.parse('2026-10-22T15:59:00Z'), y: 208 }] }, '2026-10-22');
   assert.deepEqual(c.map(x => x[0]), ['09:30', '15:59']);
 });
@@ -109,6 +116,12 @@ test('Nasdaq 篩選器：判斷資料日期、轉成熱浪圖行情', () => {
   assert.equal(screenerSession(rows, midnight, cal, '2026-10-23', '00:00'), '2026-10-22');
   assert.equal(screenerSession(rows, [], cal, '2026-10-23', '09:15'), '2026-10-22');
   assert.equal(screenerSession(rows, midnight, cal, '2026-10-23', '16:05'), '2026-10-23');
+  // 收盤後：篩選器仍是前一交易日、報價的昨收已換成今日收盤、成交價是盤後價，三種比對都對不上 → 無法判斷（2026-11-30 16:20）
+  const rolledQ = [{ symbol: 'AAPL', lastSalePrice: '$350.10', previousClosePrice: '$351', lastTradeTimestampDateTime: '2026-10-23T16:20:00-04:00', marketStatus: 'After Hours' }];
+  assert.equal(screenerSession(rows, rolledQ, cal, '2026-10-23', '16:20'), null);
+  // 晚上：篩選器已是今天（收盤 348.22、漲跌 4.23）、成交價是盤後價、昨收 343.99 ＝ 篩選器收盤－漲跌 → 今天
+  const night = [{ symbol: 'AAPL', lastSalePrice: '$347.50', previousClosePrice: '$343.99', lastTradeTimestampDateTime: '2026-10-23T19:59:00-04:00', marketStatus: 'After Hours' }];
+  assert.equal(screenerSession(rows, night, cal, '2026-10-23', '20:30'), '2026-10-23');
   const r = screenerRows(rows, '2026-10-22');
   assert.equal(r.length, 3); assert.equal(r[0].Trading_money, 46899225 * 348.22); assert.equal(r[2].stock_id, 'BRK.B');
   assert.equal(SECTOR_ZH.Technology, '科技');

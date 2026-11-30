@@ -66,10 +66,20 @@ export function parseHistorical(data, id) {
   return rows;
 }
 // 批次報價（watchlist）→ 即時快照格式；美股量的單位為股
-export function parseWatchlist(list, now = new Date()) {
-  const tzNow = now.toLocaleString('sv-SE', { timeZone: 'America/New_York' });
+// 盤中（Market Open、16:00 前）看到的昨收：美東日期 → 代號 → 昨收，用來辨認收盤後 previousClosePrice 已換成今日收盤
+const seenPrev = { day: '', by: new Map() };
+export function parseWatchlist(list, now = new Date(), memo = seenPrev) {
+  const tzNow = now.toLocaleString('sv-SE', { timeZone: 'America/New_York' }), today = tzNow.slice(0, 10), hm = tzNow.slice(11, 16);
+  if (memo.day !== today) { memo.day = today; memo.by = new Map(); }
   return (Array.isArray(list) ? list : []).map(q => {
-    const last = money(q.lastSalePrice), prev = money(q.previousClosePrice), open = money(q.openingPrice), vol = money(q.volume) ?? 0, nc = money(q.netChange);
+    const sym = String(q.symbol).toUpperCase(), quotedPrev = money(q.previousClosePrice), open = money(q.openingPrice), vol = money(q.volume) ?? 0, nc = money(q.netChange);
+    const last = money(q.lastSalePrice), stampDay = String(q.lastTradeTimestampDateTime || '').slice(0, 10) || today;
+    if (hm < '16:00' && /open/i.test(q.marketStatus || '') && stampDay === today && quotedPrev > 0) memo.by.set(sym, quotedPrev);
+    // 收盤後幾分鐘內，有些個股的 previousClosePrice 已換成今日收盤、成交價與 netChange 是盤後值，狀態卻仍是 Market Open
+    // （2026-11-30 16:04 GLW：成交 108.91、netChange +0.29、昨收 108.62，畫面顯示 +0.27%；實際收盤 108.60、昨收 105.08、+3.35%；
+    // MRVL、COHR 同樣變成 +0.03%）。昨收和盤中看到的不同時，報價的「昨收」其實是今日收盤，昨收改用盤中看到的值
+    const known = memo.by.get(sym), rolled = hm >= '16:00' && stampDay === today && known > 0 && quotedPrev > 0 && Math.abs(quotedPrev - known) > 0.005;
+    const prev = rolled ? known : quotedPrev;
     // 盤後時段（After Hours）lastSalePrice 是盤後成交價、netChange 是「盤後價－今日收盤」，今日收盤＝lastSalePrice－netChange
     // （2026-11-13 INTC：批次報價 59.0905／-0.5695，個股頁收盤 59.66）
     // 收盤後幾分鐘內 marketStatus 可能還沒切到 After Hours，但最新成交已是 16:01 之後的盤後成交、netChange 也已改成盤後漲跌
@@ -80,8 +90,8 @@ export function parseWatchlist(list, now = new Date()) {
     const stamp = String(q.lastTradeTimestampDateTime || ''), pre = /pre/i.test(q.marketStatus || '');
     const afterClose = tzNow.slice(11, 16) >= '16:00' && (stamp.slice(0, 10) || tzNow.slice(0, 10)) === tzNow.slice(0, 10);
     const offPrev = last != null && nc != null && prev > 0 && Math.abs(last - nc - prev) > 0.005;
-    const extended = !pre && (/after/i.test(q.marketStatus || '') || /T\d{2}:\d{2}/.test(stamp) && stamp.slice(11, 16) >= '16:01' || afterClose && offPrev);
-    const close = extended && last != null && nc != null ? Math.round((last - nc) * 1e4) / 1e4 : last;
+    const extended = rolled || !pre && (/after/i.test(q.marketStatus || '') || /T\d{2}:\d{2}/.test(stamp) && stamp.slice(11, 16) >= '16:01' || afterClose && offPrev);
+    const close = rolled ? quotedPrev : extended && last != null && nc != null ? Math.round((last - nc) * 1e4) / 1e4 : last;
     const day = stamp.slice(0, 10) || tzNow.slice(0, 10);
     const time = /open/i.test(q.marketStatus || '') && !extended && day === tzNow.slice(0, 10) ? tzNow.slice(11, 19) : '16:00:00';
     // 非盤中 netChange／percentageChange 不是今日漲跌（盤後時段是盤後漲跌），一律用「收盤－昨收」
@@ -119,18 +129,23 @@ export function screenerSession(rows, quotes, calendar, today, time = '16:00') {
   return d && d >= today && time < '16:00' ? calendar.filter(x => x < today).at(-1) || null : d;
 }
 function screenerSessionRaw(rows, quotes, calendar, today) {
-  const by = new Map(rows.map(r => [String(r.symbol).toUpperCase(), money(r.lastsale)]));
-  let sameLast = 0, samePrev = 0, lastDay = null, preMarket = false;
+  const by = new Map(rows.map(r => [String(r.symbol).toUpperCase(), [money(r.lastsale), money(r.netchange)]]));
+  let sameLast = 0, samePrev = 0, sameBase = 0, lastDay = null, preMarket = false;
   for (const q of quotes) {
-    const v = by.get(String(q.symbol).toUpperCase()), lp = money(q.lastSalePrice), pc = money(q.previousClosePrice); if (v == null) continue;
+    const [v, vn] = by.get(String(q.symbol).toUpperCase()) || [], lp = money(q.lastSalePrice), pc = money(q.previousClosePrice); if (v == null) continue;
     const day = String(q.lastTradeTimestampDateTime || '').slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(day)) lastDay = day;
     if (/pre/i.test(q.marketStatus || '')) preMarket = true;
     if (lp != null && Math.abs(v - lp) < 1e-6) sameLast++; else if (pc != null && Math.abs(v - pc) < 1e-6) samePrev++;
+    // 篩選器的「收盤－漲跌」＝報價的昨收：篩選器與報價是同一個交易日（盤後時段最新成交是盤後價，只能這樣比）
+    else if (pc != null && vn != null && Math.abs(v - vn - pc) < 0.006) sameBase++;
   }
   const days = calendar.filter(d => d <= (lastDay || today));
   if (preMarket && lastDay) return calendar.filter(d => d < lastDay).at(-1) || null;
-  if (!lastDay || (!sameLast && !samePrev)) return days.at(-1) || null;
-  return sameLast >= samePrev ? (days.includes(lastDay) ? lastDay : days.at(-1)) : days.filter(d => d < lastDay).at(-1) || null;
+  if (!lastDay) return days.at(-1) || null;
+  // 三種比對都對不上：無法判斷，不可當成最新交易日（2026-11-30 16:20 篩選器仍是 11/27 的資料、報價的昨收已換成今日收盤，
+  // 舊判斷把 11/27 存成 11/30）。回傳 null，等下次再查
+  if (!sameLast && !samePrev && !sameBase) return null;
+  return sameLast + sameBase >= samePrev ? (days.includes(lastDay) ? lastDay : days.at(-1)) : days.filter(d => d < lastDay).at(-1) || null;
 }
 export function screenerRows(rows, date, re = /^[A-Z][A-Z0-9.\-]{0,9}$/) {
   const out = [];
@@ -162,7 +177,10 @@ async function heatAll(date, ctx) {
     if (prev && sameCloses(rows, loadDay(prev))) return loadDay(date);
     const out = screenerRows(rows, date, ctx.market?.symbolRe); if (out.length > 1000) saveDay(date, out); return out;
   }
-  return loadDay(date);
+  // 篩選器還停在較早的交易日時，本機存的「較新一天」若與篩選器相同，就是之前誤存的複本（2026-11-30 的檔案其實是 11/27），不使用
+  const saved = loadDay(date);
+  if ((session ? date > session : date >= ny.slice(0, 10)) && saved.length && sameCloses(rows, saved)) return [];
+  return saved;
 }
 const minusDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10);
 // 盤中熱浪：研究名單與自選之外，再加上市值最大的 500 檔
