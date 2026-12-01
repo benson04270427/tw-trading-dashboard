@@ -1,5 +1,6 @@
 {
  "興櫃行情表讀取失敗：": "Failed to read emerging-stock quotes: ",
+ "興櫃行情表讀取失敗，保留既有資料：": "Emerging-stock quotes unavailable; kept existing data: ",
  "・4 週": "· 4 weeks",
  "，部分資料未取得": ", some data not fetched",
  "，顯示上次資料": ", showing previous data",
