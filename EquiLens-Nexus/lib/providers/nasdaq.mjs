@@ -167,11 +167,43 @@ export function sameCloses(rows, saved, top = 100) {
   if (big.length < 20) return false;
   return big.filter(([id, c]) => Math.abs(by.get(id) - c) < 1e-6).length >= big.length * 0.9;
 }
+// 用大型股的日 K（有日期）辨認篩選器是哪一天：篩選器收盤等於某天日 K 收盤、且「收盤－漲跌」等於前一天收盤，就是那一天；
+// 日 K 還沒收錄篩選器那天時，「收盤－漲跌」等於日 K 最後一天收盤，篩選器就是下一個交易日。
+// 報價比對在開盤前不可靠（2026-12-02 09:11 篩選器仍是 11/30 的資料，舊判斷當成前一交易日 12/01 存檔，熱浪圖 12/01 其實是 11/30）。
+// 回傳日期；有足夠日 K 但對不上時回傳 null（不存檔）；日 K 不足 3 檔時回傳 undefined（改用報價比對）
+export function historicalSession(rows, hist, calendar) {
+  const by = new Map(rows.map(r => [String(r.symbol || '').trim().toUpperCase(), [money(r.lastsale), money(r.netchange)]]));
+  const near = (a, b) => a != null && b != null && Math.abs(a - b) <= Math.max(0.011, Math.abs(b) * 0.002);
+  const votes = new Map(); let n = 0;
+  for (const [sym, list] of Object.entries(hist || {})) {
+    const [v, vn] = by.get(sym) || []; if (!(v > 0) || !list?.length) continue;
+    n++;
+    const base = vn != null ? v - vn : null;
+    let day = null;
+    for (let i = list.length - 1; i >= 0 && !day; i--) if (near(v, list[i].close) && (base == null || i === 0 || near(base, list[i - 1].close))) day = list[i].date;
+    if (!day && near(base, list.at(-1).close)) day = calendar.find(d => d > list.at(-1).date) || null;
+    if (day) votes.set(day, (votes.get(day) || 0) + 1);
+  }
+  if (n < 3) return undefined;
+  const [best, count] = [...votes].sort((a, b) => b[1] - a[1])[0] || [];
+  return best && count >= Math.ceil(n / 2) && count > n - count ? best : null;
+}
+const ANCHORS = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL'];
+let anchorCache = { at: 0, hist: null };
+async function anchorHistory(ctx) {
+  if (anchorCache.hist && Date.now() - anchorCache.at < 10 * 60e3) return anchorCache.hist;
+  const today = nyDate(), hist = {};
+  for (const sym of ANCHORS) { try { const rows = parseHistorical(await get(historicalPath(sym, minusDays(today, 20), today), ctx), sym).filter(r => r.date <= today); if (rows.length) hist[sym] = rows; } catch (e) { if (ctx?.signal?.aborted) throw e; } }
+  if (Object.keys(hist).length >= 3) anchorCache = { at: Date.now(), hist };
+  return hist;
+}
 const savedDays = () => { try { return fs.readdirSync(DIR()).filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).map(f => f.slice(0, 10)).sort(); } catch { return []; } };
 async function heatAll(date, ctx) {
   const rows = await screener(ctx), cal = nyseCalendar(minusDays(nyDate(), 20), nyDate());
   const quotes = (await get(`/quote/watchlist?${['aapl', 'msft', 'nvda', 'amzn', 'googl'].map(s => `symbol=${s}%7cstocks`).join('&')}`, ctx)) || [];
-  const ny = new Date().toLocaleString('sv-SE', { timeZone: 'America/New_York' }), session = screenerSession(rows, quotes, cal, ny.slice(0, 10), ny.slice(11, 16));
+  const ny = new Date().toLocaleString('sv-SE', { timeZone: 'America/New_York' }), anchored = historicalSession(rows, await anchorHistory(ctx), cal);
+  // 有大型股日 K 時以日 K 判斷（不會晚於今天，16:00 收盤前也不會是今天）；日 K 取不到時才用報價比對
+  const session = anchored === undefined ? screenerSession(rows, quotes, cal, ny.slice(0, 10), ny.slice(11, 16)) : anchored && (anchored < ny.slice(0, 10) || ny.slice(11, 16) >= '16:00') ? anchored : null;
   if (session === date) {
     const prev = savedDays().filter(d => d < date).at(-1);
     if (prev && sameCloses(rows, loadDay(prev))) return loadDay(date);

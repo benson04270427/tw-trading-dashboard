@@ -87,7 +87,7 @@ test('SEC EDGAR：6 月結帳的公司，換標籤後的季度與年報推得的
   assert.deepEqual(parseFacts(facts, 'LITE').map(r => [r.revenue_year, r.revenue_quarter, r.revenue]), [[2025, 1, 425], [2025, 3, 534], [2025, 4, 665], [2026, 1, 808], [2026, 2, 1007]]);
 });
 
-import { nyseCalendar, nyseHolidays, screenerSession, screenerRows, sameCloses, SECTOR_ZH } from '../lib/providers/nasdaq.mjs';
+import { nyseCalendar, nyseHolidays, screenerSession, screenerRows, sameCloses, historicalSession, SECTOR_ZH } from '../lib/providers/nasdaq.mjs';
 test('Nasdaq：篩選器仍是本機已存那天的資料時不當成新的一天', () => {
   const rows = Array.from({ length: 30 }, (_, i) => ({ symbol: 'S' + i, lastsale: '$' + (100 + i), marketCap: String(1e9 * (30 - i)) }));
   const same = rows.map(r => ({ stock_id: r.symbol, close: Number(r.lastsale.slice(1)) }));
@@ -130,4 +130,21 @@ test('SEC EDGAR：銀行的 RevenuesNetOfInterestExpense 也算營收', () => {
   const v = (start, end, val) => ({ start, end, val, filed: end });
   const facts = { facts: { 'us-gaap': { Revenues: { units: { USD: [v('2020-07-01', '2020-09-30', 18862)] } }, RevenuesNetOfInterestExpense: { units: { USD: [v('2026-07-01', '2026-09-30', 21400)] } } } } };
   assert.deepEqual(parseFacts(facts, 'WFC').map(r => [r.revenue_year, r.revenue_quarter, r.revenue]), [[2020, 3, 18862], [2026, 3, 21400]]);
+});
+
+test('美股篩選器日期：以大型股日 K 辨認，開盤前不再把前前一天當成前一交易日（2026-12-02）', () => {
+  const cal = nyseCalendar('2026-11-20', '2026-12-02');
+  const k = (a, b, c) => [{ date: '2026-11-27', close: a }, { date: '2026-11-30', close: b }, { date: '2026-12-01', close: c }];
+  const hist = { AAPL: k(100, 102, 101), MSFT: k(400, 410, 405), NVDA: k(180, 190, 185), AMZN: k(220, 221, 222) };
+  const row = (symbol, lastsale, netchange) => ({ symbol, lastsale: `$${lastsale}`, netchange: String(netchange) });
+  // 篩選器仍是 11/30：收盤＝11/30、收盤－漲跌＝11/27
+  assert.equal(historicalSession([row('AAPL', 102, 2), row('MSFT', 410, 10), row('NVDA', 190, 10), row('AMZN', 221, 1)], hist, cal), '2026-11-30');
+  // 篩選器是 12/01，日 K 已收錄
+  assert.equal(historicalSession([row('AAPL', 101, -1), row('MSFT', 405, -5), row('NVDA', 185, -5), row('AMZN', 222, 1)], hist, cal), '2026-12-01');
+  // 篩選器是 12/02、日 K 只到 12/01：收盤－漲跌＝12/01 收盤 → 下一個交易日
+  assert.equal(historicalSession([row('AAPL', 103, 2), row('MSFT', 400, -5), row('NVDA', 186, 1), row('AMZN', 230, 8)], hist, cal), '2026-12-02');
+  // 對不上任何一天：不存檔
+  assert.equal(historicalSession([row('AAPL', 150, 1), row('MSFT', 300, 1), row('NVDA', 90, 1), row('AMZN', 50, 1)], hist, cal), null);
+  // 日 K 不足 3 檔：改用報價比對
+  assert.equal(historicalSession([row('AAPL', 102, 2)], { AAPL: hist.AAPL }, cal), undefined);
 });
