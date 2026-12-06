@@ -53,8 +53,8 @@ import { buildSignal, newSignal, normalizeSignalSettings } from './lib/signal.mj
 import { twTargets, usTargets, buildTargets, newsTargets, brokerTargets } from './lib/targets.mjs';
 import { ZONES_VERSION, ZONE_NAMES, zonesTW, zonesUS, historyOf } from './lib/zones.mjs';
 import { fundamentals as finnhubFundamentals } from './lib/providers/finnhub.mjs';
-import { twQuarters, secQuarters, nasdaqQuarters, buildFinancials, buildRiver, twRiverPoints, usRiverPoints } from './lib/financials.mjs';
-import { twEvents, usEvents, buildDividends, twExRights, calendar as divCal } from './lib/dividends.mjs';
+import { twQuarters, secQuarters, secDividendQuarters, nasdaqQuarters, buildFinancials, buildRiver, twRiverPoints, usRiverPoints } from './lib/financials.mjs';
+import { twEvents, usEvents, secEvents, buildDividends, twExRights, calendar as divCal } from './lib/dividends.mjs';
 import { parseTwHoldings, parseTwTransfers, mergeTransfers, buildTwInsiders, parseUsInsiders, buildUsInsiders } from './lib/insiders.mjs';
 import { buildTwShorts, buildUsShorts, twPeers, usPeers } from './lib/shorts.mjs';
 import { BACKTEST_VERSION, signalTrades, holdTrades, report as btReport } from './lib/backtest.mjs';
@@ -1471,11 +1471,20 @@ async function riverReport(id){
   if(!pe&&!pb)return{id,name:nameOf(id),market:mk,available:false,reason:mk==='US'&&!raw.source.startsWith('SEC')?(raw.hasKey?t('這家公司沒有向 SEC 申報美國格式的季報（多為外國公司），無法畫河流圖'):t('美股河流圖需要 SEC EDGAR 的每股盈餘歷史，請在「資料與設定」填入聯絡 email')):lossNow(raw.quarters)?t('近四季合計虧損，沒有本益比，無法畫河流圖'):t('本益比或股價歷史不足，無法畫河流圖')};
   return{id,name:nameOf(id),market:mk,available:true,pe,pb,note,source:raw.source};
 }
+// 美股股利：Nasdaq 股利紀錄（每檔 1 個請求）；Nasdaq 不提供非 Nasdaq 上市（NYSE 等）股票時，改用 SEC companyfacts 的每季宣告股利（需 SEC 聯絡 email）
+async function usDivRaw(id){
+  const d=await nasdaqGet(`/quote/${encodeURIComponent(id)}/dividends?assetclass=stocks`,{}),events=usEvents(d),header={annual:Number(d?.annualizedDividend)||null,yield:Number(String(d?.yield||'').replace('%',''))||null};
+  if(events.length||d?.dividends?.rows)return{events,results:[],header,source:'Nasdaq 股利紀錄'};
+  const key=await getSecret('sec','SEC_CONTACT_EMAIL');
+  if(!key)return{events:[],results:[],reason:t('Nasdaq 不提供紐約證交所（NYSE）等非 Nasdaq 上市股票的股利紀錄；在「資料與設定」填入 SEC EDGAR 聯絡 email 後，可改看 SEC 財報中的每季股利')};
+  const f=await secCompanyFacts(id,{key}),ev=f?secEvents(secDividendQuarters(f)):[];
+  return{events:ev,results:[],header:null,source:'SEC EDGAR（10-Q／10-K 每股宣告股利）',note:t('Nasdaq 不提供非 Nasdaq 上市股票的股利紀錄，改用 SEC 財報中每季宣告的每股股利：以季度結算月份標示，沒有除息日、發放日與填息天數。')};
+}
 async function dividendsReport(id){
   const mk=deepMarket(),h=readPortfolio().holdings.find(x=>x.id===id);
   const raw=await cached('div:'+id,12*3600e3,async()=>{
     if(mk==='TW'){if(!data.finmind())throw new UserError('需要 FinMind 才能取得台股股利資料');const o=fmOptHi();return{events:twEvents(await finmindRequest('TaiwanStockDividend',{data_id:id,start_date:sevenYears()},o)),results:await finmindRequest('TaiwanStockDividendResult',{data_id:id,start_date:sevenYears()},o)};}
-    const d=await nasdaqGet(`/quote/${encodeURIComponent(id)}/dividends?assetclass=stocks`,{});return{events:usEvents(d),results:[],header:{annual:Number(d?.annualizedDividend)||null,yield:Number(String(d?.yield||'').replace('%',''))||null}};
+    return usDivRaw(id);
   });
   const closes=closesOf(await longRows(id));
   return buildDividends({id,name:nameOf(id),market:mk,...raw,closes,price:nowPrice(id,closes),today:today(),shares:h?.shares??null});
@@ -1674,7 +1683,7 @@ async function refreshCalendar(force=false){
       try{const [a,b]=await Promise.all([twseGet('https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL',{}),twseGet('https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost',{})]);market=twExRights(a||[],b||[]);}catch(e){divCalendar.error=e.message;}
       if(data.finmind())for(const h of pf.holdings.slice(0,30)){try{const raw=await cached('div:'+h.id,12*3600e3,async()=>({events:twEvents(await finmindRequest('TaiwanStockDividend',{data_id:h.id,start_date:sevenYears()},fmOpt())),results:[]}));perStock.set(h.id,raw.events);}catch{}}
     }else{
-      for(const id of [...new Set([...pf.holdings.map(h=>h.id),...watchlist])].slice(0,60)){try{const raw=await cached('div:'+id,12*3600e3,async()=>{const d=await nasdaqGet(`/quote/${encodeURIComponent(id)}/dividends?assetclass=stocks`,{});return{events:usEvents(d),results:[],header:{annual:Number(d?.annualizedDividend)||null,yield:Number(String(d?.yield||'').replace('%',''))||null}};});perStock.set(id,raw.events);}catch{}}
+      for(const id of [...new Set([...pf.holdings.map(h=>h.id),...watchlist])].slice(0,60)){try{const raw=await cached('div:'+id,12*3600e3,()=>usDivRaw(id));perStock.set(id,raw.events);}catch{}}
     }
     for(const id of [...pf.holdings.map(h=>h.id),...watchlist])names.set(id,nameOf(id));
     divCalendar.data={...divCal({today:today(),days:30,market,perStock,holdings:pf.holdings,watch:new Set(watchlist),names}),market:mk,marketCount:market.filter(x=>x.date>=today()).length};divCalendar.at=Date.now();

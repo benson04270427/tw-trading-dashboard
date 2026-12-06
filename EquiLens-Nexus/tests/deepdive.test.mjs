@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { twQuarters, secQuarters, nasdaqQuarters, buildRiver, twRiverPoints, usRiverPoints, buildFinancials } from '../lib/financials.mjs';
-import { twEvents, usEvents, fillBack, buildDividends, twExRights, calendar } from '../lib/dividends.mjs';
+import { dividendsHTML } from '../public/research-ui.js';
+import { twQuarters, secQuarters, secDividendQuarters, nasdaqQuarters, buildRiver, twRiverPoints, usRiverPoints, buildFinancials } from '../lib/financials.mjs';
+import { twEvents, usEvents, secEvents, fillBack, buildDividends, twExRights, calendar } from '../lib/dividends.mjs';
 import { parseTwHoldings, parseTwTransfers, mergeTransfers, buildTwInsiders, parseUsInsiders, buildUsInsiders } from '../lib/insiders.mjs';
 import { buildTwShorts, buildUsShorts, twPeers, usPeers } from '../lib/shorts.mjs';
 import { signalTrades, holdTrades, equity, stats, report } from '../lib/backtest.mjs';
@@ -62,6 +63,23 @@ test('股利：台股事件、填息天數、殖利率、預告表與行事曆',
   assert.deepEqual(cal.items.map(x => x.id), ['6548', '2330']); assert.equal(cal.items[1].held, true);
   const us = usEvents({ dividends: { rows: [{ exOrEffDate: '09/10/2026', type: 'Cash', amount: '$0.25', paymentDate: '10/01/2026' }] } });
   assert.equal(us[0].cash, 0.25); assert.equal(us[0].exDate, '2026-09-10');
+});
+
+test('股利：Nasdaq 不提供時改用 SEC 每季宣告股利（沒有除息日與填息）', () => {
+  const fact = (start, end, val, form = '10-Q', filed = end) => ({ start, end, val, form, filed });
+  const facts = { facts: { 'us-gaap': { CommonStockDividendsPerShareDeclared: { units: { 'USD/shares': [
+    fact('2025-01-01', '2025-03-28', 0.51), fact('2025-03-29', '2025-06-27', 0.51), fact('2025-06-28', '2025-09-26', 0.51), fact('2025-01-01', '2025-12-31', 2.04, '10-K', '2026-02-20'),
+    fact('2026-01-01', '2026-03-27', 0.53), fact('2026-03-28', '2026-06-26', 0.53), fact('2026-06-27', '2026-09-25', 0.53)] } } } } };
+  const q = secDividendQuarters(facts);
+  assert.deepEqual(q.map(x => [x.end, x.cash]), [['2026-09-25', 0.53], ['2026-06-26', 0.53], ['2026-03-27', 0.53], ['2025-12-31', 0.51], ['2025-09-26', 0.51], ['2025-06-27', 0.51], ['2025-03-28', 0.51]]);
+  const ev = secEvents(q);
+  assert.equal(ev[0].period, '26/09'); assert.equal(ev[0].exDate, null);
+  const d = buildDividends({ id: 'KO', name: 'Coca-Cola', market: 'US', events: ev, closes: [['2026-12-04', 95.72]], price: 95.72, today: '2026-12-06', source: 'SEC', note: 'n' });
+  assert.equal(d.available, true); assert.equal(d.quarterly, true); assert.equal(d.ttmCash, 2.1); assert.equal(d.yield, 2.19);
+  assert.deepEqual(d.years.slice(0, 2), [{ year: '2026', cash: 1.59 }, { year: '2025', cash: 2.04 }]);
+  assert.equal(d.upcoming.length, 0); assert.equal(d.avgFillDays, null); assert.equal(d.events[0].fill, null);
+  assert.match(dividendsHTML(d), /每股宣告股利/); assert.doesNotMatch(dividendsHTML(d), /填息天數/);
+  const none = buildDividends({ id: 'KO', market: 'US', events: [], reason: 'r' }); assert.equal(none.reason, 'r');
 });
 
 test('內部人：台股逐月增減、申報轉讓、美股 Nasdaq', () => {

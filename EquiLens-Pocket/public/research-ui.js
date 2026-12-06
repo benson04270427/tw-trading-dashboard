@@ -59,10 +59,15 @@ export function dividendsHTML(d) {
   const e = empty(d); if (e) return e;
   const mk = d.market, cur = v => mk === 'US' ? `$${fmt(v, 2)}` : fmt(v, 2);
   const next = d.upcoming?.[0];
-  const head = tiles([['近 12 個月現金股利', cur(d.ttmCash)], ['現金殖利率', d.yield != null ? fmt(d.yield, 2) + '%' : '—', d.price ? `股價 ${px(d.price)}` : ''], ['平均填息天數', d.avgFillDays != null ? `${d.avgFillDays} 天` : '—', d.fillRate != null ? `填息率 ${d.fillRate}%` : ''], next ? ['下次除息', md(next.exDate), `${cur(next.cash)}${next.payDate ? ` · ${md(next.payDate)} 發放` : ''}`] : ['下次除息', '尚未公告'], d.income ? ['持股預估股利', mk === 'US' ? `$${fmt(d.income.ttm, 0)}` : fmt(d.income.ttm, 0), d.income.next ? `下次約 ${mk === 'US' ? '$' : ''}${fmt(d.income.next, 0)}` : '近 12 個月'] : null]);
+  const qOnly = !!d.quarterly;
+  const head = (d.note ? `<p class="dd-warn">⚠️ ${esc(d.note)}</p>` : '') + tiles([['近 12 個月現金股利', cur(d.ttmCash)], ['現金殖利率', d.yield != null ? fmt(d.yield, 2) + '%' : '—', d.price ? `股價 ${px(d.price)}` : ''], qOnly ? null : ['平均填息天數', d.avgFillDays != null ? `${d.avgFillDays} 天` : '—', d.fillRate != null ? `填息率 ${d.fillRate}%` : ''], qOnly ? null : next ? ['下次除息', md(next.exDate), `${cur(next.cash)}${next.payDate ? ` · ${md(next.payDate)} 發放` : ''}`] : ['下次除息', '尚未公告'], d.income ? ['持股預估股利', mk === 'US' ? `$${fmt(d.income.ttm, 0)}` : fmt(d.income.ttm, 0), d.income.next ? `下次約 ${mk === 'US' ? '$' : ''}${fmt(d.income.next, 0)}` : '近 12 個月'] : null]);
   const ys = [...(d.years || [])].reverse(), maxY = Math.max(...ys.map(x => x.cash), 0.01);
   const bars = ys.length > 1 ? `<div class="dd-years">${ys.map(x => `<div><span style="height:${Math.max(4, x.cash / maxY * 100).toFixed(0)}%"></span><b class="num">${fmt(x.cash, 2)}</b><small>${esc(x.year)}</small></div>`).join('')}</div>` : '';
   const fill = f => !f ? '<span class="soft">—</span>' : f.filled ? `<span class="down">${f.days} 天</span>` : `<span class="up">未填息（${f.days} 天）</span>`;
+  if (qOnly) {
+    const qrows = d.events.map(x => `<tr><td class="num">${esc(x.period)}</td><td class="num">${cur(x.cash)}</td></tr>`).join('');
+    return `<div class="dd">${head}${bars ? `<h4 class="dd-h">每年現金股利</h4>${bars}` : ''}<div class="dd-scroll"><table class="tg-table dd-tbl"><thead><tr><th>季度</th><th>每股宣告股利</th></tr></thead><tbody>${qrows}</tbody></table></div><p class="ix-foot">季度以結算月份標示（例如 26/09 為 2026 年 9 月結束的那一季），每年合計依季度結算年份計算。資料來源：${esc(d.source || 'SEC EDGAR')}。股利是公司過去的發放紀錄，未來不一定相同。</p></div>`;
+  }
   const rows = d.events.map(x => `<tr><td>${esc(x.period)}</td><td class="num">${md(x.exDate) || '—'}</td><td class="num">${x.cash ? cur(x.cash) : '—'}</td>${mk === 'TW' ? `<td class="num">${x.stock ? fmt(x.stock, 2) : '—'}</td>` : ''}<td class="num">${md(x.payDate) || '—'}</td><td>${fill(x.fill)}</td></tr>`).join('');
   return `<div class="dd">${head}${bars ? `<h4 class="dd-h">每年現金股利</h4>${bars}` : ''}<div class="dd-scroll"><table class="tg-table dd-tbl"><thead><tr><th>期別</th><th>除息日</th><th>現金</th>${mk === 'TW' ? '<th>股票（元）</th>' : ''}<th>發放日</th><th>填息</th></tr></thead><tbody>${rows}</tbody></table></div><p class="ix-foot">填息天數：除息日起收盤價回到除息前一日收盤價所需的交易日數。${mk === 'TW' ? '資料來源：FinMind（公開資訊觀測站股利政策、除權息結果）。' : '資料來源：Nasdaq 股利紀錄。'}股利是公司過去的發放紀錄，未來不一定相同。</p></div>`;
 }

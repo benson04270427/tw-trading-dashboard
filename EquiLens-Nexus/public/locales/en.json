@@ -4389,5 +4389,11 @@
  "· 股價即時更新": "· prices update live",
  "· 股價即時更新（{0}）": "· prices update live ({0})",
  "候選 {1} 檔{2}{3}{4}": "{1} candidates{2}{3}{4}",
- "即時 {0}": "Live {0}"
+ "即時 {0}": "Live {0}",
+ "Nasdaq 不提供紐約證交所（NYSE）等非 Nasdaq 上市股票的股利紀錄；在「資料與設定」填入 SEC EDGAR 聯絡 email 後，可改看 SEC 財報中的每季股利": "Nasdaq does not provide dividend history for stocks not listed on Nasdaq (such as NYSE). Enter an SEC EDGAR contact email in Data & Settings to see quarterly dividends from SEC filings instead",
+ "Nasdaq 不提供非 Nasdaq 上市股票的股利紀錄，改用 SEC 財報中每季宣告的每股股利：以季度結算月份標示，沒有除息日、發放日與填息天數。": "Nasdaq does not provide dividend history for stocks not listed on Nasdaq, so quarterly dividends declared per share in SEC filings are shown instead: labeled by quarter-end month, without ex-dividend dates, payment dates or days to fill the gap.",
+ "Nasdaq 股利紀錄": "Nasdaq dividend history",
+ "SEC EDGAR（10-Q／10-K 每股宣告股利）": "SEC EDGAR (dividends declared per share, 10-Q/10-K)",
+ "季度以結算月份標示（例如 26/09 為 2026 年 9 月結束的那一季），每年合計依季度結算年份計算。資料來源：{0}。股利是公司過去的發放紀錄，未來不一定相同。": "Quarters are labeled by their closing month (e.g. 26/09 is the quarter ending September 2026); yearly totals use the quarter-end year. Source: {0}. Dividends are past payouts and may differ in the future.",
+ "每股宣告股利": "Declared per share"
 }

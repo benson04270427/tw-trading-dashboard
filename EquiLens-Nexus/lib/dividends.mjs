@@ -24,6 +24,11 @@ export function usEvents(data) {
   return (data?.dividends?.rows || []).map(r => ({ period: r.type || 'Cash', cash: r2(n(r.amount)) || 0, stock: 0, exDate: usDate(r.exOrEffDate), payDate: usDate(r.paymentDate), recordDate: usDate(r.recordDate), announced: usDate(r.declarationDate) }))
     .filter(e => e.exDate && e.cash > 0).sort((a, b) => b.exDate.localeCompare(a.exDate));
 }
+// SEC 每季宣告股利 → 事件（新到舊）：沒有除息日，以季度結算日（quarterEnd）計算近 12 個月與每年合計，不算填息
+export function secEvents(quarters = []) {
+  return quarters.filter(q => q.end && q.cash > 0).map(q => ({ period: `${q.end.slice(2, 4)}/${q.end.slice(5, 7)}`, cash: r2(q.cash) ?? q.cash, stock: 0, exDate: null, quarterEnd: q.end, payDate: null }))
+    .sort((a, b) => b.quarterEnd.localeCompare(a.quarterEnd));
+}
 // 填息：closes＝[[date, close]]（由舊到新）；before＝除息前一日收盤（台股可由除權息結果提供）
 export function fillBack(closes, exDate, before = null) {
   const i = closes.findIndex(x => x[0] >= exDate); if (i < 0) return null;
@@ -32,18 +37,20 @@ export function fillBack(closes, exDate, before = null) {
   return { before: r2(ref), filled: false, days: closes.length - i };
 }
 // 單檔股利頁
-export function buildDividends({ id, name, market, events = [], results = [], closes = [], price = null, today, shares = null, header = null }) {
-  if (!events.length) return { id, name, market, available: false, reason: '這檔股票沒有配息紀錄。' };
+export function buildDividends({ id, name, market, events = [], results = [], closes = [], price = null, today, shares = null, header = null, source = null, note = null, reason = null }) {
+  if (!events.length) return { id, name, market, available: false, reason: reason || '這檔股票沒有配息紀錄。' };
+  const when = e => e.exDate || e.quarterEnd || null;
   const res = new Map(results.map(r => [iso(r.date), n(r.before_price)]));
-  const past = events.filter(e => e.exDate && e.exDate <= today), upcoming = events.filter(e => e.exDate && e.exDate > today).sort((a, b) => a.exDate.localeCompare(b.exDate));
+  const past = events.filter(e => when(e) && when(e) <= today), upcoming = events.filter(e => e.exDate && e.exDate > today).sort((a, b) => a.exDate.localeCompare(b.exDate));
   const list = events.slice(0, 16).map(e => ({ ...e, fill: e.exDate && e.exDate <= today ? fillBack(closes, e.exDate, res.get(e.exDate) ?? null) : null }));
-  const year = addDays(today, -365), ttm = r2(past.filter(e => e.exDate > year).reduce((s, e) => s + e.cash, 0));
-  const byYear = new Map(); for (const e of past) { const y = e.exDate.slice(0, 4); byYear.set(y, r2((byYear.get(y) || 0) + e.cash)); }
+  const year = addDays(today, -365), ttm = r2(past.filter(e => when(e) > year).reduce((s, e) => s + e.cash, 0));
+  const byYear = new Map(); for (const e of past) { const y = when(e).slice(0, 4); byYear.set(y, r2((byYear.get(y) || 0) + e.cash)); }
   const filled = list.filter(e => e.fill?.filled);
   return { version: DIV_VERSION, id, name, market, available: true, price, ttmCash: ttm, yield: price > 0 ? r2(ttm / price * 100) : null,
     annual: header?.annual ?? null, headerYield: header?.yield ?? null, upcoming, events: list,
     years: [...byYear].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8).map(([y, cash]) => ({ year: y, cash })),
     avgFillDays: filled.length ? Math.round(filled.reduce((s, e) => s + e.fill.days, 0) / filled.length) : null, fillRate: list.filter(e => e.fill).length ? Math.round(filled.length / list.filter(e => e.fill).length * 100) : null,
+    source, note, quarterly: events.every(e => !e.exDate && e.quarterEnd),
     shares, income: shares > 0 ? { ttm: r2(ttm * shares), next: upcoming.length ? r2(upcoming[0].cash * shares) : null } : null };
 }
 // 證交所／櫃買除權除息預告表 → [{ id, name, date, type, cash, stockRatio }]

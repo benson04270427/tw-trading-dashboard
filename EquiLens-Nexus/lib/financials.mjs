@@ -114,6 +114,12 @@ export function secQuarters(facts) {
   });
   return finish(splitAdjust(rows));
 }
+// 每季每股宣告股利（美股 SEC companyfacts）→ [{ end, cash, filed }]（新到舊）。Nasdaq 不提供非 Nasdaq 上市股票股利紀錄時的備援；
+// 只有季度結算日，沒有除息日
+export function secDividendQuarters(facts) {
+  const q = merged(facts, ['CommonStockDividendsPerShareDeclared', 'CommonStockDividendsPerShareCashPaid'], durationQuarters);
+  return [...q.values()].filter(x => x.val > 0).map(x => ({ end: x.end, cash: Math.round(x.val * 10000) / 10000, filed: x.filed || null })).sort((a, b) => b.end.localeCompare(a.end));
+}
 // 股票分割：舊財報的 EPS 沒有依之後的分割調整（股價是調整後的），以「淨利 ÷ EPS」推算的股數突然倍增來判斷分割比例，回溯調整更早的 EPS
 const SPLITS = [2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50];
 export function splitAdjust(rows) {
