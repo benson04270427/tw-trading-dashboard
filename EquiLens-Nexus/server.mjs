@@ -2368,6 +2368,8 @@ const server = http.createServer(async (req,res) => {
         const sp=v=>{if(!Array.isArray(v)||!v.length||!(x.price>0))return v;const p=Math.round(v.at(-1)*q.close/x.price*100)/100;return x.asOf&&x.asOf>=lq.date?[...v.slice(0,-1),p]:[...v.slice(1),p];};
         // 日資料正好停在前一交易日時，今日漲跌幅以日資料收盤為準（收盤後報價源的漲跌可能已換成盤後漲跌）
         const prevDay=heatFiles().filter(d=>d<lq.date).at(-1),change=x.price>0&&x.asOf===prevDay?Math.round((q.close/x.price-1)*1e4)/100:q.change;
+        // 盤中監控在盤中途停掉（電腦睡眠、衡析關閉）時，記憶體裡的「今天」即時報價會停在那一刻；收盤後日資料已有今天收盤就以日資料為準，不再用盤中舊報價蓋掉
+        if(lq.live&&!liveWindow()&&x.asOf&&x.asOf>=lq.date)return x;
         if(lq.live)return{...x,price:q.close,change,live:true,spark:sp(x.spark)};
         return !x.asOf||x.asOf<lq.date?{...x,price:q.close,change,asOf:lq.date,spark:sp(x.spark)}:x;};
       const headlines=m.stocks.flatMap(s=>(raw[s.id]?.news||[]).filter(n=>n.date.slice(0,10)>=minusDays(m.cutoff,30)).map(n=>({stockId:s.id,name:s.name,title:n.title,date:n.date,url:n.link,source:n.source}))).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60);

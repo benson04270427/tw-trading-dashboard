@@ -2,6 +2,10 @@
 
 每次更新都記在這裡，最新的在最上面。各功能的完整說明見[功能說明](features/README.md)。
 
+## 2026-12-07 · 盤中監控中途停掉時，收盤後的研究總覽改用當天收盤價
+
+- [研究名單與自選追蹤](features/groups-watchlist.md)：12/07 美股收盤後巡檢時，研究總覽 6 檔的價格與漲跌停在 09:34（盤中監控最後一筆，之後電腦沒有再記錄），例如 COHR 顯示 220.99、-9.54%，日資料（23:20 每日更新）的 12/07 收盤是 238.95、-2.19%；GLW、INTC、LITE、MRVL、NBIS 也一樣。原因是記憶體裡還有「今天」的盤中報價，收盤後仍會蓋掉日資料。現在盤中時段結束、日資料已有今天收盤時，以日資料為準。
+
 ## 2026-12-06 · 美股 NYSE 股票的股利改用 SEC 每季股利
 
 - [股利與除權息](features/dividends.md)：12/06 每週巡檢時，美股 KO、JNJ 的股利分頁顯示「這檔股票沒有配息紀錄」。Nasdaq 股利 API 對非 Nasdaq 上市股票（NYSE 等）改回「Dividend History for Non-Nasdaq symbols is not available」、沒有任何紀錄（AAPL、CSCO 等 Nasdaq 上市股票正常）。現在 Nasdaq 沒有紀錄時改用 SEC 財報中每季宣告的每股股利，顯示近 12 個月現金股利、殖利率、每年合計與每季明細，並註明沒有除息日、發放日與填息天數；沒填 SEC EDGAR 聯絡 email 時會說明原因。[持股健檢](features/portfolio.md)的美股除權息行事曆與股利分頁改用同一份快取。
