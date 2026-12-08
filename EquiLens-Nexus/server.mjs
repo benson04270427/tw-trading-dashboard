@@ -1940,16 +1940,21 @@ async function refresh(scope, ids) {
   } catch (e) { job.message = e.message; job.errors.push({ message:e.message }); }
   finally { job.running = false; job.finishedAt = new Date().toISOString(); job.dataset = null; write('last-job.json', job); invalidate(); void scanSignals().then(()=>runPicks()).then(()=>runZones()).then(()=>prefetchDeep()); }
 }
-async function refreshPatternMarket(){
+// 自動排程的全市場型態更新（逐日讀證交所／櫃買開放資料）遇到資料源很慢時可能跑一整晚；開盤前 10 分鐘仍沒跑完就停下，
+// 保留上次完整快照，避免盤中還在整批讀取（12/07 晚上那次跑到 12/08 中午 12:20）。手動發動的不受影響。
+let patternAuto=false,patternMarketStop=false;
+setInterval(()=>{if(patternAuto&&job.running&&!controller?.signal.aborted&&feedWindow()){patternMarketStop=true;controller.abort();}},60e3).unref();
+async function refreshPatternMarket({auto=false}={}){
+  patternAuto=auto;patternMarketStop=false;
   controller=new AbortController();job={running:true,done:0,total:0,current:t('股票清單'),errors:[],message:t('準備全市場型態資料'),startedAt:new Date().toISOString()};write('last-job.json',job);
   try{
     const options={cutoff:cutoffForUpdate(),signal:controller.signal};
     if(data.has('universe')){const next=await data.universe(options);if(!next.length)throw new UserError('股票清單為空');universe=next;write('universe.json',universe);}
     const result=await updatePatternData(universe,{...options,onProgress:p=>Object.assign(job,p)});
-    job.message=controller.signal.aborted?t('型態更新已停止；保留上次完整快照'):result.complete?t('型態資料更新完成'):t('部分日期未回傳資料；保留上次完整快照，請重試');
+    job.message=patternMarketStop?t('開盤前仍未完成，全市場型態更新已停止；保留上次完整快照，收盤後的每日更新再補'):controller.signal.aborted?t('型態更新已停止；保留上次完整快照'):result.complete?t('型態資料更新完成'):t('部分日期未回傳資料；保留上次完整快照，請重試');
     if(!result.complete&&!controller.signal.aborted)job.errors.push({message:t('型態快照未完成')});
   }catch(e){job.message=e.message;job.errors.push({message:e.message});}
-  finally{job.running=false;job.finishedAt=new Date().toISOString();job.dataset=null;raw=readStocks(scopeIds(researchScope));invalidate();write('last-job.json',job);}
+  finally{patternAuto=false;job.running=false;job.finishedAt=new Date().toISOString();job.dataset=null;raw=readStocks(scopeIds(researchScope));invalidate();write('last-job.json',job);}
 }
 function validateWeights(weights) { return weights && Object.keys(WEIGHTS).every(k => Number.isInteger(weights[k]) && weights[k] >= 0 && weights[k] <= 100) && Object.keys(WEIGHTS).reduce((s,k) => s + weights[k],0) === 100; }
 
@@ -2511,7 +2516,7 @@ setInterval(() => {
     await refresh(settings.autoScope,[]);const blocked=()=>blockingJobErrors(job.errors,job.total).length,firstOk=!blocked();
     if(!data.has('dailyAll')&&!data.has('heatAll'))await heat();
     if(controller?.signal.aborted){settings.lastAutoDate=date;saveSettings();return;}
-    if(data.has('dailyAll'))await refreshPatternMarket();
+    if(data.has('dailyAll'))await refreshPatternMarket({auto:true});
     if(ifAvailable()&&!controller?.signal.aborted&&!ifq.busy){try{await runInstFlow();}catch(e){console.error(t('法人資金板塊自動更新失敗：')+e.message);}}
     if(!firstOk){job.errors.push({message:t('族群研究更新未全部成功，稍後自動重試')});job.message+=t('；族群研究仍有更新失敗項目');write('last-job.json',job);}
     if(controller?.signal.aborted||firstOk&&!blocked()){settings.lastAutoDate=date;saveSettings();}
@@ -2546,7 +2551,7 @@ setInterval(() => {
     let h; try { h = await runHeatmap(catchupDate(x.date)); } catch (e) { console.error(t('補抓收盤後更新：熱浪圖查詢失敗：')+e.message); return; }
     if (!(h?.date > newest)) return;
     await refresh(settings.autoScope,[]);
-    if (data.has('dailyAll')) await refreshPatternMarket();
+    if (data.has('dailyAll')) await refreshPatternMarket({auto:true});
   })();
 },60e3).unref();
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>{controller?.abort();server.close(()=>process.exit(0));});

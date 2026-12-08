@@ -1,4 +1,5 @@
 {
+ "開盤前仍未完成，全市場型態更新已停止；保留上次完整快照，收盤後的每日更新再補": "Market-wide pattern update was still running at the open and was stopped; the last complete snapshot is kept and the next daily update after the close will fill it in",
  "興櫃行情表讀取失敗：": "Failed to read emerging-stock quotes: ",
  "興櫃行情表讀取失敗，保留既有資料：": "Emerging-stock quotes unavailable; kept existing data: ",
  "・4 週": "· 4 weeks",
