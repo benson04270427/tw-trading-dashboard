@@ -78,6 +78,28 @@ async function revenueWithFallback(id, from, to, opts) {
   return rows;
 }
 
+// 日 K：首選資料源尚未收錄最近交易日（session）時，改用其他支援日 K 的資料源
+// （2026-12-11 美股開盤前：Twelve Data 仍停在 12-09，研究名單技術面與收盤價卡在前前一個交易日，重新更新也一樣）
+const lastDaily = got => { const rows = Array.isArray(got) ? got : got?.price; return (rows || []).reduce((m, r) => (r?.date > m ? r.date : m), ''); };
+export const dailyBehind = (got, session) => !!session && lastDaily(got) < session;
+// 備援資料可用：已收錄 session、筆數足夠（技術面需 140 日），且首選有真正的還原股價時，備援也要有（不拿原始價格頂替還原股價）
+export function dailyAltUsable(got, alt, session) {
+  const rows = Array.isArray(alt) ? alt : alt?.price, base = Array.isArray(got) ? got : got?.price;
+  if (!rows?.length || lastDaily(alt) < session || rows.length < Math.min(base?.length || 0, 140)) return false;
+  if (Array.isArray(got) || Array.isArray(alt)) return Array.isArray(got) === Array.isArray(alt);
+  return !!alt.adjusted?.length && (!!got?.adjustedIsRaw || !alt.adjustedIsRaw);
+}
+async function dailyWithFallback(id, from, to, opts = {}) {
+  const p = pick('daily'), got = await call('daily', [id, from, to], opts);
+  if (!p || !dailyBehind(got, opts.session)) return got;
+  for (const q of enabledProviders()) {
+    if (q === p || !hasKey(q) || !supports(q, 'daily')) continue;
+    try { const alt = await q.daily(id, from, to, await ctxOf(q, opts)); if (dailyAltUsable(got, alt, opts.session)) return alt; }
+    catch (e) { if (opts?.signal?.aborted) throw e; }
+  }
+  return got;
+}
+
 export const data = {
   pick, has, source: cap => pick(cap)?.id || null,
   snapshotMode: () => pick('snapshot')?.snapshotMode || null,
@@ -94,7 +116,8 @@ export const data = {
   universe: (opts) => call('universe', [], opts),
   // 交易日曆；沒有支援的資料源時以平日代替（假日由「當天沒有行情」判斷）
   calendar: async (from, opts) => has('calendar') ? call('calendar', [from], opts) : weekdays(from || addDays(new Date().toISOString().slice(0, 10), -400), addDays(new Date().toISOString().slice(0, 10), 7)),
-  daily: (id, from, to, opts) => call('daily', [id, from, to], opts),
+  // opts.session（選用）：最近交易日；首選資料源尚未收錄時改用其他資料源（見 dailyWithFallback）
+  daily: (id, from, to, opts) => dailyWithFallback(id, from, to, opts),
   dailyAll: (date, opts) => call('dailyAll', [date], opts),
   // 只供熱浪圖使用的全市場收盤行情（例如 Nasdaq 篩選器：只有最新一個交易日，之前的日子由本機紀錄提供）
   heatAll: (date, opts) => call('heatAll', [date], opts),

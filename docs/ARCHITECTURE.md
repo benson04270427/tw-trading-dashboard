@@ -87,6 +87,10 @@ Capability values: `1` available, `'paid'` / `'sponsor'` only when the verified 
 some markets, `'bulk'` (institutional) means research updates use whole-market days. `providers/index.mjs` picks a
 provider per capability (preferred source first, then the enabled order), injects the key, interval and market into
 `ctx`, and exposes `data.<capability>()` to the rest of the app. `capabilityMap()` tells the UI which features exist.
+Two capabilities fall back to the next enabled provider: monthly `revenue` when the first source is still missing last
+month after the 11th, and `daily` when the caller passes `opts.session` and the first source has not yet published that
+session (research updates do; another source is used only if it has the session, enough rows, and real adjusted prices
+whenever the first source had them).
 
 Capability `heatAll` (latest-session whole-market close used only by the heatmap; earlier days come from the provider's own local record) lets the US instance build a whole-market heatmap without switching pattern screening to whole-market mode. Keyless providers added in this fork: `twsemis` (TWSE MIS real-time quotes, Taiwan, symbols-mode `snapshot`, 40 symbols per request plus TAIEX/TPEx as `001`/`101`) and `nasdaq` (nasdaq.com public API, US: `universe` with sectors, `daily`, symbols-mode `snapshot` 20 per request, `intraday` from the day chart). Key-based US providers: `finnhub` (news, market news, valuation), `fmp` (valuation; quarterly revenue on paid plans) and `sec` (SEC EDGAR companyfacts, quarterly revenue from calendar-aligned `CY####Q#` frames with Q4 derived from the annual value, IFRS `Revenue` for 20-F filers; its "key" is the user's contact email, sent only as the SEC-required User-Agent).
 

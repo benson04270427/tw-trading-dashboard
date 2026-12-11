@@ -109,3 +109,27 @@ test('monthly revenue: from the 11th, a source still missing last month counts a
   assert.equal(revenueBehind([{ revenue_year: 2026, revenue_month: 12 }], '2027-01-12'), false);
   assert.equal(revenueBehind([], '2026-11-20'), true);
 });
+
+test('daily K: a primary source still missing the latest session falls back to another source that has it', async () => {
+  const { dailyBehind, dailyAltUsable } = await import('../lib/providers/index.mjs');
+  const days = (n, last) => Array.from({ length: n }, (_, i) => ({ date: i === n - 1 ? last : `2026-0${1 + Math.floor(i / 28)}-${String(1 + i % 28).padStart(2, '0')}`, close: 10 }));
+  const stale = { price: days(160, '2026-12-09'), adjusted: days(160, '2026-12-09'), adjustedIsRaw: true };
+  const fresh = { price: days(160, '2026-12-10'), adjusted: days(160, '2026-12-10'), adjustedIsRaw: true };
+  assert.equal(dailyBehind(stale, '2026-12-10'), true);
+  assert.equal(dailyBehind(fresh, '2026-12-10'), false);
+  assert.equal(dailyBehind(stale, null), false);
+  assert.equal(dailyAltUsable(stale, fresh, '2026-12-10'), true);
+  assert.equal(dailyAltUsable(stale, stale, '2026-12-10'), false);
+  // 筆數不足技術面所需時不採用
+  assert.equal(dailyAltUsable(stale, { ...fresh, price: days(30, '2026-12-10') }, '2026-12-10'), false);
+  // 首選有真正的還原股價（台股 FinMind）時，不拿只有原始價格的備援頂替
+  assert.equal(dailyAltUsable({ ...stale, adjustedIsRaw: false }, fresh, '2026-12-10'), false);
+});
+
+test('research update passes the latest session to the daily source so it can fall back', async () => {
+  const { fetchStock } = await import('../lib/research.mjs');
+  let seen = null;
+  const src = [{ keys: ['price', 'adjusted'], label: 'daily', fetch: async (id, from, to, session) => { seen = session; return { price: [{ date: '2026-12-10', close: 1 }], adjusted: [{ date: '2026-12-10', close: 1 }] }; } }];
+  await fetchStock('COHR', {}, { cutoff: '2026-12-10', session: '2026-12-10', sources: src });
+  assert.equal(seen, '2026-12-10');
+});
