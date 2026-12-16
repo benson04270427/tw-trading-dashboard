@@ -122,3 +122,23 @@ test('heatmapCopyOf：前一交易日的複本不算當天已有收盤熱浪圖'
   assert.equal(heatmapCopyOf({ total: prev.total }, null), false);
   assert.equal(heatmapCopyOf(null, prev), false);
 });
+
+test('heatmapMissing：只有上市、沒有上櫃的熱浪圖不算完整', async () => {
+  const { heatmapMissing } = await import('../lib/heatmap.mjs');
+  const uni = [...Array.from({ length: 100 }, (_, i) => ({ id: `1${i}`, market: '上市' })), ...Array.from({ length: 80 }, (_, i) => ({ id: `6${i}`, market: '上櫃' })), { id: 'X', market: '興櫃' }];
+  const h = (tw, tp) => ({ total: { exchanges: { ...(tw ? { 上市: { count: tw } } : {}), ...(tp ? { 上櫃: { count: tp } } : {}) } } });
+  assert.deepEqual(heatmapMissing(h(98, 0), uni), ['上櫃']);
+  assert.deepEqual(heatmapMissing(h(98, 78), uni), []);
+  assert.deepEqual(heatmapMissing(h(0, 78), uni), ['上市']);
+  assert.deepEqual(heatmapMissing(h(98, 0), []), []); // 股票清單還沒有資料時不判斷
+  assert.deepEqual(heatmapMissing(null, uni), []);
+});
+
+test('indexWithMoney：指數沒有成交金額時用熱浪圖補上', async () => {
+  const { indexWithMoney } = await import('../lib/market-card.mjs');
+  const heat = { total: { twse: { count: 1076, money: 525e9 }, tpex: { count: 0, money: 0 } } };
+  const r = indexWithMoney({ twse: { close: 36102.06, amount: null }, tpex: { close: 280.77, amount: null } }, heat);
+  assert.equal(r.twse.amount, 525e9); assert.equal(r.tpex.amount, null);
+  assert.equal(indexWithMoney({ twse: { close: 1, amount: 7 } }, heat).twse.amount, 7);
+  assert.equal(indexWithMoney(null, heat), null);
+});

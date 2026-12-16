@@ -14,7 +14,7 @@ test('twse mis: stock and index rows', () => {
   assert.equal(r.length, 3);
   assert.equal(tsmc.close, 2385); assert.equal(tsmc.change_price, -35); assert.equal(tsmc.total_volume, 22651); assert.equal(tsmc.date, '2026-10-22 13:30:00'); assert.equal(tsmc.buy_price, 2385);
   assert.equal(q.close, 330); assert.equal(q.change_price, -18);
-  assert.equal(ix.close, 46041.43); assert.equal(ix.total_volume, null); assert.equal(ix.total_amount, 11818813e6);
+  assert.equal(ix.close, 46041.43); assert.equal(ix.total_volume, null); assert.equal(ix.total_amount, null); // m 是成交張數，不是金額
 });
 
 test('nasdaq: historical, quotes and chart', () => {

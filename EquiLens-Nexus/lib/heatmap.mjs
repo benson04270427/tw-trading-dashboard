@@ -134,6 +134,14 @@ export function heatmapCopyOf(h, prev) {
   const a = h?.total, b = prev?.total;
   return !!(a && b && a.count > 0 && a.count === b.count && a.money > 0 && a.money === b.money && a.up === b.up && a.down === b.down);
 }
+// 整個市場別（例如上櫃）沒有資料：證交所收盤行情約 14:05 就有、櫃買晚一些才公布，收盤後第一次查詢常常只有上市。
+// 回傳缺少的市場別；股票清單裡該市場別至少 min 檔、熱浪圖卻不到一半時視為缺少
+export function heatmapMissing(h, universe = [], min = 50) {
+  if (!h?.total) return [];
+  const want = new Map();
+  for (const s of universe) if (s.market) want.set(s.market, (want.get(s.market) || 0) + 1);
+  return [...want].filter(([m, n]) => n >= min && (h.total.exchanges?.[m]?.count || 0) < n / 2).map(([m]) => m);
+}
 
 /* ---------- 盤中即時（目前資料源的即時快照） ---------- */
 export const LIVE_REFRESH_MS = 10000;

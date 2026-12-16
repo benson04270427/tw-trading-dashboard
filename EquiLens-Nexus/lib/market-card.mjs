@@ -39,11 +39,17 @@ export function sectorRanks(heat, n = 5) {
   return { strong: [...list].sort((a, b) => b.change - a.change).slice(0, n), weak: [...list].sort((a, b) => a.change - b.change).slice(0, n) };
 }
 
+// 指數沒有成交金額（證交所 MIS）時，用當日熱浪圖的上市／上櫃普通股成交金額補上
+export function indexWithMoney(index, heat) {
+  if (!index) return null;
+  const fill = k => index[k] && { ...index[k], amount: index[k].amount ?? (heat?.total?.[k]?.count ? heat.total[k].money : null) };
+  return { ...index, twse: fill('twse') || null, tpex: fill('tpex') || null };
+}
 export function assembleCard({ date, index, heat, flows, margin, futures, retail, report }) {
   const fopt = p => flows?.options?.positions?.find(x => x.investor === '外資' && x.side === p);
   return {
     date, builtAt: new Date().toISOString(),
-    index: index || null,
+    index: indexWithMoney(index, heat),
     market: heat ? { money: heat.total.money, moneyChange: heat.total.moneyChange, up: heat.total.up, down: heat.total.down, flat: heat.total.flat, limitUp: heat.total.limitUp, limitDown: heat.total.limitDown, change: heat.total.change, live: !!heat.live } : null,
     institutions: flows?.summary?.available ? { foreign: r2(flows.summary.foreign / 1e8), trust: r2(flows.summary.trust / 1e8), dealer: r2(flows.summary.dealer / 1e8), total: r2(flows.summary.total / 1e8) } : null,
     futuresFlow: flows?.futures?.available ? { net: flows.futures.net, netChange: flows.futures.netChange, callNet: fopt('買權')?.net ?? null, putNet: fopt('賣權')?.net ?? null } : null,

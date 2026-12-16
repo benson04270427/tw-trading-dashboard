@@ -64,7 +64,7 @@ import { get as nasdaqGet } from './lib/providers/nasdaq.mjs';
 import { cnyesNews } from './lib/providers/cnyes.mjs';
 import { queryFlows, validFlowDate, cacheableFlow } from './lib/flows.mjs';
 import { compactDay as ifCompact, validDay, analyzeFlows, stockFlow, chipSummary, IF_RULES } from './lib/instflow.mjs';
-import { queryHeatmap, validHeatDate, cacheableHeatmap, heatmapCopyOf, buildLiveHeatmap, liveWindow, LIVE_REFRESH_MS } from './lib/heatmap.mjs';
+import { queryHeatmap, validHeatDate, cacheableHeatmap, heatmapCopyOf, heatmapMissing, buildLiveHeatmap, liveWindow, LIVE_REFRESH_MS } from './lib/heatmap.mjs';
 import { focusNews, weekAgenda } from './lib/briefing.mjs';
 import { normalizeNews, validNewsInput, createNewsState, scanNews, saveNewsState, quietNow } from './lib/newswatch.mjs';
 import { normalizeWatchGroups, editWatchGroups, setWatch } from './lib/watchgroups.mjs';
@@ -168,7 +168,9 @@ function watchExtra(){
 function saveSettings() { write('settings.json', settings); }
 function heatFiles(){try{return fs.readdirSync(LOCAL).filter(f=>/^heatmap-\d{4}-\d{2}-\d{2}\.json$/.test(f)).map(f=>f.slice(8,18)).sort();}catch{return [];}}
 // 當天已有真正的收盤熱浪圖（不是前一交易日的複本，見 lib/heatmap.mjs heatmapCopyOf）
-function heatSaved(date){if(!heatFiles().includes(date))return false;const h=read('heatmap-'+date+'.json',null);return !heatmapCopyOf(h,h?.previousDate?read('heatmap-'+h.previousDate+'.json',null):null);}
+// 而且上市、上櫃都有：櫃買較晚公布時第一次查詢只有上市，這種檔案先存著用，但要繼續重查到補齊
+const heatPartial=h=>data.has('dailyAll')&&heatmapMissing(h,universe).length>0;
+function heatSaved(date){if(!heatFiles().includes(date))return false;const h=read('heatmap-'+date+'.json',null);return !heatPartial(h)&&!heatmapCopyOf(h,h?.previousDate?read('heatmap-'+h.previousDate+'.json',null):null);}
 function heatSummary(){const date=heatFiles().at(-1);if(!date)return null;if(heatSummaryCache?.date!==date){const h=read('heatmap-'+date+'.json',null);if(!h)return null;heatSummaryCache={date,total:{money:h.total.money,change:h.total.change,up:h.total.up,down:h.total.down,limitUp:h.total.limitUp},top:h.sectors.slice(0,6).map(({name,share,change,moneyChange})=>({name,share,change,moneyChange}))};}return heatSummaryCache;}
 async function ensureUniverse(options={}){if(universe.length||!data.has('universe'))return universe;const list=await data.universe(options);if(!list.length)throw new UserError('股票清單為空');universe=list;write('universe.json',universe);invalidate();return universe;}
 // 熱浪圖分組：股票清單有產業別時用產業；沒有（例如國際資料商的清單）時改用研究族群
@@ -1820,7 +1822,9 @@ async function runHeatmap(date,options={}){
       result=await queryHeatmap(date,{universe:list,fetchCalendar:()=>tradingDates(),fetchDaily:async d=>localDailyAll(d),sectorOf:groupSectorOf(),...options});
       result.scope='research';min=Math.max(5,Math.floor(list.length*.8));
     }
-    if(cacheableHeatmap(result,min)){write('heatmap-'+result.date+'.json',result);heatSummaryCache=null;}
+    // 重查只拿到其中一個市場別時，不蓋掉已經完整的檔案
+    const kept=heatPartial(result)?read('heatmap-'+result.date+'.json',null):null;
+    if(cacheableHeatmap(result,min)&&!(kept&&!heatPartial(kept))){write('heatmap-'+result.date+'.json',result);heatSummaryCache=null;}
     return result;
   }finally{heatBusy=false;}
 }
@@ -2510,7 +2514,10 @@ setInterval(() => {
   if(autoAttemptDate!==date){autoAttemptDate=date;autoAttempts=0;autoRetryAt=0;}
   if(Date.now()<autoRetryAt||autoAttempts>=3)return;autoAttempts++;autoRetryAt=Date.now()+30*60*1000;
   // 熱浪圖：有全市場單日行情時先查；沒有時等研究名單更新完，再用本機日成交組成
-  const heat=async()=>{if(!heatSaved(date)){try{await runHeatmap(date);}catch(e){console.error(t('熱浪圖自動更新失敗：')+e.message);}}};
+  const heat=async()=>{if(!heatSaved(date)){try{await runHeatmap(date);}catch(e){console.error(t('熱浪圖自動更新失敗：')+e.message);}}
+    // 最近 10 份裡缺上櫃（或上市）的舊檔一併補齊
+    if(data.has('dailyAll'))for(const d of heatFiles().filter(d=>d<date).slice(-10)){if(!heatPartial(read('heatmap-'+d+'.json',null)))continue;try{await runHeatmap(d);}catch(e){console.error(t('熱浪圖自動更新失敗：')+e.message);}}
+  };
   void (async()=>{
     if(data.has('dailyAll')||data.has('heatAll'))await heat();
     await refresh(settings.autoScope,[]);const blocked=()=>blockingJobErrors(job.errors,job.total).length,firstOk=!blocked();

@@ -11,7 +11,8 @@ const firstOf = s => n(String(s || '').split('_')[0]);
 const exOf = new Map(); // 代號 → tse／otc（查到一次就記住）
 const INDEX = { t00: '001', o00: '101' };
 
-// msgArray → 即時快照格式；量的單位為張，成交金額以「量 × 價」估算
+// msgArray → 即時快照格式；量的單位為張，成交金額以「量 × 價」估算。
+// 指數（t00／o00）的 m 是成交張數、不是金額（2026-12-15：m 9,382,570，證交所公布成交 95.3 億股、6,280 億元），MIS 沒有提供成交金額，留空
 export function parseMis(body) {
   const out = [];
   for (const x of body?.msgArray || []) {
@@ -22,7 +23,7 @@ export function parseMis(body) {
     if (!isIndex) exOf.set(x.c, x.ex);
     const vol = isIndex ? null : n(x.v) ?? 0, date = `${x.d.slice(0, 4)}-${x.d.slice(4, 6)}-${x.d.slice(6, 8)} ${x.t || x['%'] || '13:30:00'}`;
     out.push({ stock_id: isIndex ? INDEX[x.c] : x.c, date, open: n(x.o), high: n(x.h), low: n(x.l), close, change_price: y ? Math.round((close - y) * 1e4) / 1e4 : null, change_rate: y ? Math.round((close / y - 1) * 1e4) / 100 : null,
-      total_volume: vol, total_amount: isIndex ? (n(x.m) ?? 0) * 1e6 : (vol ?? 0) * 1000 * close, yesterday_volume: null, buy_price: firstOf(x.b), sell_price: firstOf(x.a) });
+      total_volume: vol, total_amount: isIndex ? null : (vol ?? 0) * 1000 * close, yesterday_volume: null, buy_price: firstOf(x.b), sell_price: firstOf(x.a) });
   }
   return out;
 }
