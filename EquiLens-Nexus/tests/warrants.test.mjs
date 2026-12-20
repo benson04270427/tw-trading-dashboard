@@ -104,7 +104,9 @@ test('server: broker tracking adds call warrants per branch; stock warrant panel
     const base = 'http://127.0.0.1:4397/api/', get = async p => { const r = await fetch(base + p); return { status: r.status, body: await r.json() }; };
     const s = (await get('state')).body, post = async (p, b) => { const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': s.csrf }, body: JSON.stringify(b) }); return { status: r.status, body: await r.json() }; };
     // 非交易日直接拒絕；查詢在背景執行（202），以 GET /api/chipwatch?date= 取得進度與結果
-    const bad = await post('chipwatch/query', { date: '2026-10-17' });
+    // 模擬的交易日曆是最近 40 個平日：取 1～2 週前的週六（固定日期會隨時間落到日曆之外而不再檢查）
+    const sat = new Date(Date.now() - 7 * 864e5); while (sat.getUTCDay() !== 6) sat.setUTCDate(sat.getUTCDate() - 1);
+    const bad = await post('chipwatch/query', { date: sat.toISOString().slice(0, 10) });
     assert.equal(bad.status, 400); assert.match(bad.body.error, /不是交易日/);
     const q = await post('chipwatch/query', { date: '2026-10-16' });
     assert.equal(q.status, 202, JSON.stringify(q.body)); assert.equal(q.body.date, '2026-10-16'); assert.equal(q.body.query.date, '2026-10-16'); assert.equal(q.body.query.total, 2);

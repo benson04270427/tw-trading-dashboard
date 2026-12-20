@@ -71,6 +71,15 @@ export function catchupDue(x, { updateTime, newest, last, open = 0, close = 0 })
 // 補抓時要查的交易日：前一個平日（休市日由熱浪圖的交易日曆往前找）。不能查「今天」：平日開盤前交易日曆已列出今天，
 // 但當天行情尚未公布，查詢會失敗，補抓就整天不再執行（美股週一早上補抓週五的情況）
 export const catchupDate = date => prevWeekday(date);
+// 風控水位（台股）補抓：平日 15:40／21:40 的排程若因關機或睡眠錯過，週末與隔天就停在舊日期。
+// 本機最新交易日（latest＝最近一個熱浪圖日期）比風控資料新、且不是今天（今天交給平日排程）時，每 2 小時重取一次，
+// 同一個交易日最多 RISK_CATCHUP_TRIES 次（資料源當天確實還沒公布時不會一直重試）
+export const RISK_CATCHUP_MS = 2 * 3600e3, RISK_CATCHUP_TRIES = 6;
+export function riskCatchupDue({ riskDate, latest, today, lastTry = 0, tries = 0, now = Date.now() }) {
+  if (!riskDate || !latest || riskDate >= latest || latest >= today) return false;
+  if (tries >= RISK_CATCHUP_TRIES) return false;
+  return now - lastTry >= RISK_CATCHUP_MS;
+}
 export const minuteOf = t => { const m = /(\d{2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 
 // 盤中（含收盤後撮合的緩衝時間）：平日、開盤到收盤＋settle 分鐘；國定假日由資料日期判斷

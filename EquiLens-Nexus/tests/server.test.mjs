@@ -54,7 +54,7 @@ test('local API persists watchlist/evidence, validates settings, blocks cross-or
     for(const groupId of ['test',gid]){assert.equal((await fetch(base+'group-stocks',{method:'POST',headers,body:JSON.stringify({groupId,stockId:'2454'})})).status,200);}
     const after=await (await fetch(base+'state')).json();assert.equal(after.stocks.length,2);assert.equal(after.stocks.find(x=>x.id==='2454').groupIds.length,2);
     assert.equal(JSON.parse(fs.readFileSync(path.join(directory,'groups.json'),'utf8')).groups.at(-1).stockIds[0],'2454');
-    const event={stockId:'2330',title:'測試事件請勿交易',url:'https://example.com/evidence',date:'2026-09-18',direction:'neutral',stage:'watch'};
+    const event={stockId:'2330',title:'測試事件請勿交易',url:'https://example.com/evidence',date:new Date(Date.now()-864e5).toISOString().slice(0,10),direction:'neutral',stage:'watch'};
     r=await fetch(base+'evidence',{method:'POST',headers,body:JSON.stringify({...event,url:'javascript:alert(1)'})});assert.equal(r.status,400);
     r=await fetch(base+'evidence',{method:'POST',headers,body:JSON.stringify(event)});assert.equal(r.status,200);
     const d=await (await fetch(base+'detail?id=2330')).json();assert.equal(d.evidence.length,1);assert.equal(d.topic.score,50);

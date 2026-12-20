@@ -142,3 +142,20 @@ test('indexWithMoney：指數沒有成交金額時用熱浪圖補上', async () 
   assert.equal(indexWithMoney({ twse: { close: 1, amount: 7 } }, heat).twse.amount, 7);
   assert.equal(indexWithMoney(null, heat), null);
 });
+
+test('risk gauge catch-up: missed weekday slots are re-run on weekends and next day, every 2 hours, capped per trading day', async () => {
+  const { riskCatchupDue, RISK_CATCHUP_MS, RISK_CATCHUP_TRIES } = await import('../lib/markets.mjs');
+  const now = 1e13;
+  // 週日：熱浪圖已有週五，風控停在週四 → 補抓
+  assert.equal(riskCatchupDue({ riskDate: '2026-12-17', latest: '2026-12-18', today: '2026-12-20', now }), true);
+  // 已跟上、或缺資料時不補
+  assert.equal(riskCatchupDue({ riskDate: '2026-12-18', latest: '2026-12-18', today: '2026-12-20', now }), false);
+  assert.equal(riskCatchupDue({ riskDate: null, latest: '2026-12-18', today: '2026-12-20', now }), false);
+  assert.equal(riskCatchupDue({ riskDate: '2026-12-17', latest: undefined, today: '2026-12-20', now }), false);
+  // 今天的交易日交給平日 15:40／21:40 排程
+  assert.equal(riskCatchupDue({ riskDate: '2026-12-17', latest: '2026-12-18', today: '2026-12-18', now }), false);
+  // 2 小時內不重取；同一交易日次數上限
+  assert.equal(riskCatchupDue({ riskDate: '2026-12-17', latest: '2026-12-18', today: '2026-12-20', lastTry: now - RISK_CATCHUP_MS + 1, now }), false);
+  assert.equal(riskCatchupDue({ riskDate: '2026-12-17', latest: '2026-12-18', today: '2026-12-20', lastTry: now - RISK_CATCHUP_MS, now }), true);
+  assert.equal(riskCatchupDue({ riskDate: '2026-12-17', latest: '2026-12-18', today: '2026-12-20', tries: RISK_CATCHUP_TRIES, now }), false);
+});

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { ROOT, LOCAL, read, write, readStocks, safeSymbol } from './lib/storage.mjs';
 import { getSecret, saveSecret, secretConfigured, deleteSecret, secretBackend } from './lib/secrets.mjs';
 import { config, saveConfig, activeMarket, language, upColor, LANGUAGES, LLM_PROVIDERS, TUNNEL_MODES, HOST_RE, EMAIL_RE } from './lib/config.mjs';
-import { MARKETS, MARKET_IDS, localParts, closeHM, clientMarket, minuteOf, elapsedTrading, limitPrices, catchupDue, catchupDate } from './lib/markets.mjs';
+import { MARKETS, MARKET_IDS, localParts, closeHM, clientMarket, minuteOf, elapsedTrading, limitPrices, catchupDue, catchupDate, riskCatchupDue } from './lib/markets.mjs';
 import { seriesFromBars, seriesFromReplay, seriesFromCandles, replayRef, vwapLine, groupLine } from './lib/intraday.mjs';
 import { t, UserError, isUserError } from './lib/i18n.mjs';
 import { data, PROVIDERS, CAPABILITIES, capabilityMap, providerInfo, setProviderInfo, setInterval_, hasKey, supports } from './lib/providers/index.mjs';
@@ -1146,6 +1146,9 @@ setInterval(()=>{
   if(!screenJob.busy&&!screenJob.booted){screenJob.booted=1;if(!read('value/inputs.json',null))runScreen();}
   // 本益比資料仍落後最新交易日（證交所晚間才更新）：每 2 小時重取，含週末
   if(!screenJob.busy&&valueRetryDue({valDate:read('value/inputs.json',null)?.valDate,latest:heatFiles().at(-1),today:x.date,hm:x.hm,lastTry:screenJob.retryAt||0})){screenJob.retryAt=Date.now();if(x.hm>='18:40')screenJob.ran=x.date;runScreen();}
+  // 錯過平日排程時補抓風控水位（見 lib/markets.mjs riskCatchupDue），含週末
+  {const latest=heatFiles().at(-1),rc=riskJob.catchup||{};const tries=rc.latest===latest?rc.tries:0;
+   if(!riskJob.busy&&riskCatchupDue({riskDate:read('risk/latest.json',null)?.date,latest,today:x.date,lastTry:rc.at||0,tries})){riskJob.catchup={latest,tries:tries+1,at:Date.now()};runRisk();}}
   if(x.weekday<1||x.weekday>5)return;
   for(const slot of ['15:40','21:40']){const k=x.date+slot;if(x.hm>=slot&&!riskJob.slots[k]&&!riskJob.busy){riskJob.slots[k]=1;runRisk();break;}}
   if(x.hm>='18:40'&&screenJob.ran!==x.date&&!screenJob.busy){screenJob.ran=x.date;runScreen();}
