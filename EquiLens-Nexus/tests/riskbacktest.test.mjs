@@ -39,3 +39,11 @@ test('recentFit rewards a score that rises as the market falls', async () => {
   assert.ok(good.fit > bad.fit);
   assert.equal(good.days, 100);
 });
+
+test('recentHistoryEntry keeps fit, lead and syncDD per recipe', async () => {
+  const { recentHistoryEntry } = await import('../lib/riskbacktest.mjs');
+  const r = { recent: { to: '2026-12-24', best: 'a', order: ['a', 'b'] }, results: [{ key: 'a', recent: { fit: 0.6, lead: 0.3, syncDD: 0.9 } }, { key: 'b', recent: null }] };
+  const e = recentHistoryEntry(r, '2026-12-28');
+  assert.deepEqual(e, { date: '2026-12-28', to: '2026-12-24', best: 'a', order: ['a', 'b'], fit: { a: 0.6, b: null }, lead: { a: 0.3, b: null }, syncDD: { a: 0.9, b: null } });
+  assert.equal(recentHistoryEntry({ recent: {} , results: [] }, '2026-12-28'), null);
+});

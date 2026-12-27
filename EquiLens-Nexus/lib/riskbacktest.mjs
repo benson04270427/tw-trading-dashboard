@@ -115,6 +115,14 @@ export function recentFit(sc, close, n = 100, h = 10) {
   return { days: list.length, syncDD: neg(syncDD), sync20: neg(sync20), lead: neg(lead), fit: parts.length ? r2(avg(parts)) : null, now: r1(list.at(-1).score), avg: r1(avg(list.map(x => x.score))) };
 }
 
+// 近期貼合度的每週紀錄（.local/risk/recent-history.json 一筆）：排序與各配方的 fit、lead（領先）、syncDD（同步）。
+// 換配方的判斷要看「同一個配方連續幾週 lead 最高」，所以 lead 也要記下來
+export function recentHistoryEntry(r, date) {
+  if (!r?.recent?.best) return null;
+  const pick = k => Object.fromEntries(r.results.map(x => [x.key, x.recent?.[k] ?? null]));
+  return { date, to: r.recent.to, best: r.recent.best, order: r.recent.order, fit: pick('fit'), lead: pick('lead'), syncDD: pick('syncDD') };
+}
+
 // ---- 台股權重最佳化（含外資期貨與選擇權） ----
 // 排名（同值給平均名次）
 function ranks(v) {
