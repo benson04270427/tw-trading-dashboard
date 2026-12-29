@@ -57,7 +57,7 @@ export function usPeers({ id, heat = [], fund = new Map(), chainOf = new Map(), 
 }
 // 每欄的中位數與這檔的排名（本益比、股價淨值比越低排越前，其餘越高越前）
 function finishPeers({ id, group, kind, rows, cols }) {
-  if (rows.length < 2) return { id, available: false, reason: '同業資料不足。' };
+  if (rows.length < 2) return { id, available: false, reason: '同業資料不足。', self: rows.find(r => r.self) || null }; // self：走勢視窗的估值卡仍可顯示這檔自己的數字
   const med = {}, rank = {}, me = rows.find(r => r.self);
   for (const k of cols) {
     const vals = rows.map(r => r[k]).filter(v => v != null && (!['pe', 'pb'].includes(k) || v > 0)).sort((a, b) => a - b);

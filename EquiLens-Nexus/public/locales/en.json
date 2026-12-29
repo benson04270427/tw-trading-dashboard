@@ -1,4 +1,12 @@
 {
+ "📊 估值與營收{0}": "📊 Valuation & revenue{0}",
+ "讀取估值…": "Loading valuation…",
+ "證交所／櫃買每日本益比與月營收資料裡沒有這檔（例如興櫃、ETF 或剛上市）。": "This stock is not in the TWSE/TPEx daily P/E and monthly revenue data (e.g. emerging board, ETF or newly listed).",
+ "同業中位 {0}": "Peer median {0}",
+ "單月營收年增": "Monthly revenue YoY",
+ "單月營收月增": "Monthly revenue MoM",
+ "本益比、股價淨值比、殖利率取自證交所／櫃買每日資料，營收為最新月營收{0}。不是買賣建議。": "P/E, P/B and dividend yield come from TWSE/TPEx daily data; revenue is the latest monthly revenue{0}. Not investment advice.",
+ "；同業為{0}「{1}」{2} 檔": "; peers: {0} \"{1}\", {2} stocks",
  "開盤前仍未完成，全市場型態更新已停止；保留上次完整快照，收盤後的每日更新再補": "Market-wide pattern update was still running at the open and was stopped; the last complete snapshot is kept and the next daily update after the close will fill it in",
  "興櫃行情表讀取失敗：": "Failed to read emerging-stock quotes: ",
  "興櫃行情表讀取失敗，保留既有資料：": "Emerging-stock quotes unavailable; kept existing data: ",

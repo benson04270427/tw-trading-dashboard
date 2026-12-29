@@ -147,6 +147,7 @@ main{padding:12px 12px calc(var(--tab) + env(safe-area-inset-bottom) + 20px);max
 .stat{background:var(--surface2);border-radius:12px;padding:10px 12px}
 .stat>span{display:block;font-size:.74rem;color:var(--muted)}
 .stat b{display:block;font-size:1.08rem;font-weight:750;margin-top:2px}
+.stat small{display:block;font-size:.7rem;margin-top:2px}
 details.card>summary{list-style:none;padding:14px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center;min-height:52px}
 details.card>summary::-webkit-details-marker{display:none}
 details.card>summary::after{content:"＋";color:var(--muted)}

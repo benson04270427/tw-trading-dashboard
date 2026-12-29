@@ -225,7 +225,7 @@ function paintChart() {
     <div class="statusline">${live ? `<span class="pill"><span class="dot live"></span>盤中 · 每 10 秒更新 ${esc(q?.time || '')}</span>` : q?.date ? `<span class="pill">${md(q.date)} ${esc(q.time || '')}</span>` : ''}</div>
     <div class="seg" style="margin-bottom:10px">${periodsNow().map(([v, l]) => `<button class="${K.period === v ? 'on' : ''}" data-cperiod="${v}">${l}</button>`).join('')}</div>
     <section class="card"><div class="card-b">${chart}${caption ? `<p class="ix-foot">${caption}</p>` : ''}</div></section>
-    <div class="upd-row">${C.inScope(id) ? `<button class="btn primary" data-stock-detail="${id}">個股診斷</button>` : '<span></span>'}<button class="btn" data-chart-refresh>⟳ 重新整理</button></div>${rulesCard({ id, name: d?.name || s?.name || id, close: price })}</div>`;
+    ${quoteExtras(id)}    <div class="upd-row">${C.inScope(id) ? `<button class="btn primary" data-stock-detail="${id}">個股診斷</button>` : '<span></span>'}<button class="btn" data-chart-refresh>⟳ 重新整理</button></div>${rulesCard({ id, name: d?.name || s?.name || id, close: price })}</div>`;
 }
 
 // 大戶分頁：股價 × 千張大戶持股比率 × 內部人持股比率（畫面與電腦版共用 research-ui.js 的 ownershipHTML）
@@ -234,7 +234,7 @@ function paintOwn() {
   C.$('#sheet-title').innerHTML = `${esc(d?.name || s?.name || id)}<small>${id}</small>`;
   body.innerHTML = `<div data-chart="${id}"><div class="seg" style="margin-bottom:10px">${periodsNow().map(([v, l]) => `<button class="${K.period === v ? 'on' : ''}" data-cperiod="${v}">${l}</button>`).join('')}</div>
     <section class="card"><div class="card-h"><h2>🐋 籌碼結構<small>千張大戶 · 內部人持股</small></h2></div><div class="card-b rv-wrap">${K.error && !d ? `<div class="notice err">${esc(K.error)}</div>` : d ? ownershipHTML(d) : '<div class="empty"><span class="spinner"></span> 讀取中（第一次開啟約 5 秒）…</div>'}</div></section>
-    <div class="upd-row">${C.inScope(id) ? `<button class="btn primary" data-stock-detail="${id}">個股診斷</button>` : '<span></span>'}<button class="btn" data-chart-refresh>⟳ 重新整理</button></div></div>`;
+    ${quoteExtras(id)}    <div class="upd-row">${C.inScope(id) ? `<button class="btn primary" data-stock-detail="${id}">個股診斷</button>` : '<span></span>'}<button class="btn" data-chart-refresh>⟳ 重新整理</button></div></div>`;
 }
 /* ---------- 任何介面點個股：開啟走勢＋K 線＋五檔／明細（同一個視窗） ---------- */
 export function openQuote(id, group = '') { return openChart(id, 'live', group || (L.board?.stocks.some(x => x.id === id) && L.board.group !== 'watch' ? L.board.group : '')); }
@@ -293,7 +293,7 @@ function paintIntraday() {
       <p class="ix-foot">均價＝當日累計成交金額 ÷ 累計成交量；族群均價＝所屬族群各股均價相對參考價的漲跌幅，以成交金額加權後換算到本股價位，股價在其上代表強於族群平均持有成本。</p></div></section>
     <div class="seg" style="margin:10px 0">${[['book', '五檔'], ['tape', '成交明細']].map(([v, l]) => `<button class="${K.sub === v ? 'on' : ''}" data-iview="${v}">${l}</button>`).join('')}</div>
     <section class="card"><div class="card-b">${!d ? '' : K.sub === 'tape' ? tapeHTML(d) : bookHTML(d)}</div></section>
-    <div class="upd-row">${C.inScope(id) ? `<button class="btn primary" data-stock-detail="${id}">個股診斷</button>` : '<span></span>'}<button class="btn" data-chart-refresh>⟳ 重新整理</button></div></div>`;
+    ${quoteExtras(id)}    <div class="upd-row">${C.inScope(id) ? `<button class="btn primary" data-stock-detail="${id}">個股診斷</button>` : '<span></span>'}<button class="btn" data-chart-refresh>⟳ 重新整理</button></div></div>`;
 }
 // 走勢圖十字線：按住或拖曳時顯示該分鐘數值
 function intraPointer(e) {
@@ -425,6 +425,29 @@ export async function fillStockExtras(id) {
   await Promise.all([fill('#ix-verdict', 'api/verdict?id=' + id, verdictHTML), fill('#ix-signal', 'api/signal?id=' + id, signalHTML), fill('#ix-targets', 'api/targets?id=' + id, targetsHTML), fill('#ix-zones', 'api/zones/history?id=' + id, zoneHistoryHTML), fill('#ix-brokers', 'api/brokers?id=' + id, brokerHTML), fill('#ix-holders', 'api/holders?id=' + id, holderHTML), fill('#ix-warrants', 'api/warrants?id=' + id, warrantHTML)]);
 }
 
+// 走勢視窗（任何介面點股票開啟，例如策略選股、熱浪圖）的估值卡與深入研究：
+// 研究名單以外的股票沒有「個股診斷」，在這裡也能看本益比、股價淨值比、殖利率、月營收與財報
+const QX = { id: null, basic: null, err: '', tab: '', deep: '' };
+const inQuote = id => QX.id === id && K.id === id && !C.S.sheetStock && !!C.$('#sheet-body [data-chart]');
+const QX_COLS = [['pe', '本益比', 1, ' 倍'], ['pb', '股價淨值比', 2, ' 倍'], ['yield', '殖利率', 2, '%'], ['revYoY', '單月營收年增', 1, '%', 1], ['revMoM', '單月營收月增', 1, '%', 1], ['revCumYoY', '累計營收年增', 1, '%', 1]];
+async function loadQuoteBasic(id) {
+  try { const d = await C.api('api/peers?id=' + encodeURIComponent(id)); if (QX.id !== id) return; QX.basic = d; QX.err = ''; }
+  catch (e) { if (QX.id !== id || e.silent) return; QX.err = e.message; }
+  if (inQuote(id)) paintChart();
+}
+function quoteExtras(id) {
+  if (QX.id !== id) { Object.assign(QX, { id, basic: null, err: '', tab: '', deep: '' }); if (twMarket()) void loadQuoteBasic(id); }
+  const d = QX.basic, me = d?.rows?.find(r => r.self) || d?.self || null, med = d?.median || {};
+  const val = ([k, , n, u, signed], v) => v == null || (['pe', 'pb'].includes(k) && !(v > 0)) ? '—' : `<span class="${signed ? cls(v) : ''}">${signed && v > 0 ? '+' : ''}${fmt(v, n)}${u}</span>`;
+  const basic = !twMarket() ? '' : `<section class="card"><div class="card-h"><h2>📊 估值與營收${d?.group ? `<small>${esc(d.group)}</small>` : ''}</h2></div><div class="card-b">${
+    QX.err && !d ? `<p class="muted">${esc(QX.err)}</p>` : !d ? '<div class="empty"><span class="spinner"></span> 讀取估值…</div>'
+    : !me ? `<p class="muted">${esc(d.reason && d.reason !== '同業資料不足。' ? d.reason : '證交所／櫃買每日本益比與月營收資料裡沒有這檔（例如興櫃、ETF 或剛上市）。')}</p>`
+    : `<div class="grid4">${QX_COLS.map(c => `<div class="stat"><span>${c[1]}</span><b class="num">${val(c, me[c[0]])}</b>${d.available && med[c[0]] != null ? `<small class="soft">同業中位 ${val(c, med[c[0]])}</small>` : ''}</div>`).join('')}</div><p class="ix-foot">本益比、股價淨值比、殖利率取自證交所／櫃買每日資料，營收為最新月營收${d.available ? `；同業為${d.kind === 'chain' ? 'AI 供應鏈' : '產業'}「${esc(d.group)}」${d.rows.length} 檔` : ''}。不是買賣建議。</p>`
+  }</div></section>`;
+  const deep = C.inScope(id) ? '' : `<section class="card"><div class="card-h"><h2>🔬 深入研究<small>財報 · 估價 · 股利 · 內部人 · 放空 · 同業</small></h2></div><div class="card-b rv-wrap"><div class="rv-strats dd-tabs">${DD_TABS.map(([k, l]) => `<button data-dd-tab="${k}" data-dd-id="${esc(id)}" class="${QX.tab === k ? 'selected' : ''}">${l}</button>`).join('')}</div><div id="ix-deep">${QX.deep || '<p class="muted">選一個分頁讀取（財報與股利第一次讀取約需 30 秒）。</p>'}</div></div></section>`;
+  return basic + deep;
+}
+
 // 深入研究分頁：點了才讀取（財報、股利會用到 FinMind 額度）
 const DD_TABS = [['fin', '財報'], ['river', '河流圖'], ['div', '股利'], ['insider', '內部人'], ['own', '大戶'], ['short', '放空'], ['peers', '同業']];
 const DD = { fin: ['api/financials?id=', financialsHTML], river: ['api/river?id=', d => riverHTML(d, { kind: DDS.kind })], div: ['api/dividends?id=', dividendsHTML], insider: ['api/insiders?id=', insidersHTML], own: ['api/ownership?id=', ownershipHTML], short: ['api/shorts?id=', shortsHTML], peers: ['api/peers?id=', peersHTML] };
@@ -435,13 +458,16 @@ document.addEventListener('click', async e => {
   if (b.dataset.ddRiver) { DDS.kind = b.dataset.ddRiver; if (DDS.river) box.innerHTML = riverHTML(DDS.river, { kind: DDS.kind }); return; }
   const k = b.dataset.ddTab, id = b.dataset.ddId, [path, render] = DD[k];
   for (const x of b.parentElement.children) x.classList.toggle('selected', x === b);
-  box.innerHTML = '<div class="empty"><span class="spinner"></span> 讀取中…</div>';
-  try { const d = await C.api(path + encodeURIComponent(id)); if (k === 'river') DDS.river = d; if (C.S.sheetStock?.id === id) box.innerHTML = render(d); if (d?.filling) setTimeout(() => { if (b.isConnected && b.classList.contains('selected') && C.S.sheetStock?.id === id) refill(k, id, box, b); }, 10000); } catch (err) { box.innerHTML = `<p class="muted">${esc(err.message)}</p>`; }
+  const spin = '<div class="empty"><span class="spinner"></span> 讀取中…</div>';
+  box.innerHTML = spin; if (inQuote(id)) { QX.tab = k; QX.deep = spin; }
+  // 走勢視窗每 3 秒重畫，讀完後重新找 #ix-deep，並把內容記在 QX 讓重畫時保留
+  const put = html => { if (inQuote(id) && QX.tab === k) QX.deep = html; const el = C.$('#ix-deep'); if (el && (C.S.sheetStock?.id === id || inQuote(id))) el.innerHTML = html; };
+  try { const d = await C.api(path + encodeURIComponent(id)); if (k === 'river') DDS.river = d; put(render(d)); if (d?.filling) setTimeout(() => { const nb = C.$(`[data-dd-tab="${k}"][data-dd-id="${id}"]`); if (nb?.classList.contains('selected') && (C.S.sheetStock?.id === id || inQuote(id))) refill(k, id, C.$('#ix-deep'), nb); }, 10000); } catch (err) { put(`<p class="muted">${esc(err.message)}</p>`); }
 });
 // 籌碼結構還在向集保補資料時，每 10 秒重抓一次（不顯示讀取中）
 async function refill(k, id, box, b) {
   const [path, render] = DD[k];
-  try { const d = await C.api(path + encodeURIComponent(id)); if (!box.isConnected || !b.classList.contains('selected') || C.S.sheetStock?.id !== id) return; box.innerHTML = render(d); if (d?.filling) setTimeout(() => refill(k, id, box, b), 10000); } catch {}
+  try { const d = await C.api(path + encodeURIComponent(id)); const quote = inQuote(id); if (!quote && (!box?.isConnected || !b.classList.contains('selected') || C.S.sheetStock?.id !== id)) return; if (quote && QX.tab !== k) return; const html = render(d); if (quote) QX.deep = html; const el = C.$('#ix-deep'); if (el) el.innerHTML = html; if (d?.filling) setTimeout(() => refill(k, id, C.$('#ix-deep'), C.$(`[data-dd-tab="${k}"][data-dd-id="${id}"]`) || b), 10000); } catch {}
 }
 
 /* ---------- 事件 ---------- */

@@ -90,6 +90,8 @@ component's `.local/` folder; API keys are encrypted by the operating system (se
 
 **Mobile (EquiLens Pocket)**
 
+On mobile, the chart sheet opened from anywhere (strategy screener, heatmap, movers…) shows a valuation & revenue card for Taiwan stocks (P/E, P/B, yield, monthly revenue growth, peer medians); stocks outside the research list also get the deep-dive card (financials, dividends, peers…).
+
 ![Mobile: brief and AI report, live board, day trade, heatmap, stocks, broker branches](docs/images/mobile-overview.webp)
 
 ## Markets and data sources

@@ -108,6 +108,8 @@ test('借券與放空、同業比較', () => {
   const p = twPeers({ id: '2330', value, chainOf: new Map([['2330', 'A'], ['2303', 'A']]), chains: { A: ['2330', '2303'] } });
   assert.equal(p.kind, 'chain'); assert.equal(p.rows.length, 2); assert.equal(p.rows[0].self, true); assert.deepEqual(p.rank.pe, { rank: 2, of: 2 }); assert.deepEqual(p.rank.revYoY, { rank: 1, of: 2 });
   assert.equal(twPeers({ id: '2454', value }).rows.length, 3);
+  const lone = twPeers({ id: '9999', value: [...value, { id: '9999', name: '獨門', sector: '其他業', pe: 14, pb: 2 }] }); // 同業不足仍回傳自己的估值（手機版走勢視窗估值卡）
+  assert.equal(lone.available, false); assert.equal(lone.self.pe, 14);
   const up = usPeers({ id: 'NVDA', heat: [{ id: 'NVDA', name: 'NVIDIA', sector: '科技', close: 200, money: 9 }, { id: 'AMD', name: 'AMD', sector: '科技', close: 100, money: 5 }], fund: new Map([['AMD', { pe: 40, revGrowth: 20, high52: 120 }]]) });
   assert.equal(up.rows.length, 2); assert.equal(up.rows[1].offHigh, -16.7);
   // 美股有供應鏈分類時，用同一個位置的公司（矽光子 COHR → LITE、AAOI），不是整個大產業
