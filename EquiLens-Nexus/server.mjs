@@ -36,7 +36,7 @@ import { createHistoryLoader } from './lib/daytrade-history.mjs';
 import { regimeOf, strengthOf } from './lib/daytrade-market.mjs';
 import { dispositions, tpexDayTrade, callWarrantQuotes, screenInputs, get as twseGet } from './lib/providers/twse.mjs';
 import { buildRisk, fetchRiskInputs, riskContext, twSeries, FACTORS as TW_RISK_FACTORS, level as riskLevel } from './lib/riskgauge.mjs';
-import { backtestRecipes, optimizeWeights, RECIPES as RISK_RECIPES } from './lib/riskbacktest.mjs';
+import { backtestRecipes, optimizeWeights, recentHistoryEntry, RECIPES as RISK_RECIPES } from './lib/riskbacktest.mjs';
 import { buildRiskUS, fetchRiskInputsUS, parseFred, usSeries, US_FACTORS } from './lib/riskgauge-us.mjs';
 import { buildMacro } from './lib/macro.mjs';
 import { buildContrarian, parseFearGreed } from './lib/contrarian.mjs';
@@ -1080,7 +1080,7 @@ async function runRiskBacktest(){
     r.errors=raw.errors||{};r.generatedAt=new Date().toISOString();
     if(!r.available){riskBtJob.error=t(r.reason);return;}
     fs.mkdirSync(path.join(LOCAL,'risk'),{recursive:true});write('risk/backtest.json',r);
-    if(r.recent?.best){const h=read('risk/recent-history.json',[]).filter(x=>x.date!==today());h.push({date:today(),to:r.recent.to,best:r.recent.best,order:r.recent.order,fit:Object.fromEntries(r.results.map(x=>[x.key,x.recent?.fit??null]))});write('risk/recent-history.json',h.slice(-52));}
+    {const e=recentHistoryEntry(r,today());if(e){const h=read('risk/recent-history.json',[]).filter(x=>x.date!==e.date);h.push(e);write('risk/recent-history.json',h.slice(-52));}}
     const errs=[...new Set(Object.values(r.errors))];riskBtJob.error=errs.length?t('部分指標未取得：')+errs.join('；'):'';
   }catch(e){riskBtJob.error=e.message;}finally{riskBtJob.busy=false;}
 }
